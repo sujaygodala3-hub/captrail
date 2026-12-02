@@ -4,6 +4,7 @@
   const PAGES = [
     { href: 'build.html', label: 'Build guide' },
     { href: 'scan.html', label: 'Microscope' },
+    { href: 'sentinel.html', label: 'Sentinel AI' },
   ];
   const here = location.pathname.split('/').pop() || 'index.html';
   // Contact scrolls to the Get in touch section on the home page.

@@ -39,6 +39,10 @@ Our trained model outlines capillaries and labels their shape. Version 5 adds ne
 
 These are the team's own tests. No expert accuracy has been established yet, and every label is a suggestion for a person to review.
 
+## Sentinel AI (new)
+
+[Sentinel](https://captrail-app.vercel.app/sentinel.html) is an AI layer that runs entirely in the browser. It checks each scan for focus and glare, maps and measures every loop with a 95% error bar, and tracks loops that change between visits. It was trained on physics simulations of this microscope. On 120 held-out simulated scans it finds 91% of loops, and its widths have a median error of 10%. Accuracy on real fingers is not established yet. Details, metrics and how to retrain: [`si/README.md`](si/README.md).
+
 ## At a glance
 
 | | |
@@ -58,10 +62,11 @@ These are the team's own tests. No expert accuracy has been established yet, and
 | `build.html` | Parts list and step-by-step assembly guide |
 | `scan.html` | Microscope app: live view, Best of 8, µm calibration, click-to-measure, AI analysis, voice commands |
 | `site.css` / `site.js` | Shared styles, header and footer (add header pages in the `PAGES` list in `site.js`) |
+| `sentinel.html`, `si/` | Sentinel AI: scan check, loop map, change tracker, model, training code |
 | `api/` | Vercel functions: `analyze.js` (Claude review), `voice.js` (voice commands), `ml-bridge.js` (private trained model) |
 | `captrail_print_files/` | Finger cradle and base board, `.stl` and `.gcode` |
 | `sims/` | Microscope physics simulations, calibration code and tests |
-| `tests/` | Automated tests for the model bridge |
+| `tests/` | Automated tests for the model bridge, the research workspace and Sentinel |
 | `images/brand/` | Logo, mark, favicon source and social preview image |
 | `images/media/` | Clips of the real setup and screen recordings used on the landing page |
 | `404.html` | Branded not-found page |

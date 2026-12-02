@@ -588,3 +588,14 @@ footer .foot-bot a:hover{color:#fff}
 .person .pic .ini{position:relative;color:#fff;opacity:.95}
 .j-card.final .j-live{color:#fff}
 .j-card.final .pill.done{background:#fff;color:var(--red);border-color:#fff}
+
+/* Sentinel band on the landing page */
+.snb{padding:clamp(70px,9vw,110px) 0;border-bottom:1px solid var(--line);background:linear-gradient(120deg,var(--red-tint),var(--bg) 60%)}
+.snb-in{display:grid;grid-template-columns:1.1fr 1fr;gap:clamp(30px,5vw,80px);align-items:center}
+.snb h2{font-size:clamp(34px,4.2vw,58px);margin:0 0 18px}
+.snb p:not(.eyebrow){color:var(--muted);max-width:560px;margin:0 0 28px;font-size:18px}
+.snb .eyebrow{color:var(--red)}
+.snb-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.snb-steps li{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px 22px;color:var(--muted)}
+.snb-steps b{display:block;font:500 22px var(--display);color:var(--ink);letter-spacing:-.02em;margin-bottom:2px}
+@media (max-width:900px){.snb-in{grid-template-columns:1fr}}

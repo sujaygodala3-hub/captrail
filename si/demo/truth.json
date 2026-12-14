@@ -1,0 +1,36 @@
+{
+  "demo-good": {
+    "blur_px": 2.2222222222222223,
+    "loops": 6,
+    "glare": false
+  },
+  "demo-blurry": {
+    "blur_px": 12.222222222222221,
+    "loops": 6,
+    "glare": false
+  },
+  "demo-glare": {
+    "blur_px": 2.2222222222222223,
+    "loops": 6,
+    "glare_frac": 0.18365559895833333
+  },
+  "demo-pair": {
+    "shift_px": [
+      22.0,
+      -9.0
+    ],
+    "widened_by": 1.5,
+    "widened_loop_apex_px_in_baseline": [
+      [
+        146,
+        232
+      ],
+      [
+        365,
+        166
+      ]
+    ],
+    "loops": 6,
+    "note": "All other loops are unchanged. New noise, focus and lighting in the follow-up."
+  }
+}

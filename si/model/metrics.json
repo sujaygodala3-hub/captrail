@@ -1,0 +1,43 @@
+{
+  "model": "captrail-sentinel 1.0.0",
+  "data": "synthetic test set, never used in training",
+  "test_frames": 120,
+  "segmentation": {
+    "capillary_dice": 0.7004848325485441,
+    "capillary_precision": 0.7531158709605363,
+    "capillary_recall": 0.6547294673091161,
+    "glare_dice": 0.9549008989494205
+  },
+  "focus": {
+    "median_abs_rel_err": 0.22626153643397573,
+    "spearman": 0.8862948299953425
+  },
+  "quality_gate": {
+    "accuracy": 0.925,
+    "pass_when_usable": 0.9264705882352942,
+    "retake_when_unusable": 0.9230769230769231,
+    "n": 120,
+    "blank_frames_rejected": 1.0
+  },
+  "loops": {
+    "precision": 0.7642679900744417,
+    "recall": 0.9058823529411765,
+    "n_true": 340,
+    "width_median_abs_rel_err": 0.09869438024843724,
+    "width_bias": -0.057100563053181286,
+    "width_ci95_coverage": 0.9609929078014184,
+    "n_widths": 282
+  },
+  "change": {
+    "pairs": 60,
+    "pairs_passing_check": 33,
+    "registration_median_err_px": 0.5260387070152871,
+    "registration_within_3px": 0.9166666666666666,
+    "sensitivity": 0.56,
+    "specificity": 0.865546218487395,
+    "changed_loops": 50,
+    "unchanged_loops": 119,
+    "matched_fraction": 0.8747835497835498
+  },
+  "caveat": "All numbers are on physics-simulated frames with exact truth. Accuracy on real fingers is not established."
+}

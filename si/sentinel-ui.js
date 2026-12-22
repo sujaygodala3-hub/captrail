@@ -25,8 +25,9 @@ const BURST = 5;
 const keysOf = slot => (slot === 'scan' ? ['scan'] : (state.frames[slot] || []).map((_, i) => slot + i));
 const leadOf = slot => state.lead?.[slot] ?? 0;
 const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '–');
-const umPerPx = () => { const v = parseFloat($('#umPerPx').value); return v > 0 ? v : 1.875; };
-try { const s = localStorage.getItem('captrail.sentinel.umPerPx'); if (s) $('#umPerPx').value = s; } catch {}
+let myUm = 1.875;                                     // your own calibration, for your own scans
+try { const v = parseFloat(localStorage.getItem('captrail.sentinel.umPerPx')); if (v > 0) myUm = v; } catch {}
+$('#umPerPx').value = myUm;
 
 /* ---------- inputs ---------- */
 function toFrame(source, w, h) {
@@ -53,19 +54,18 @@ async function loadImage(src) {
 const CAL_HELP = $('#calHelp').textContent;
 const demoUrl = f => new URL('demo/' + f, BASE).href;
 const demoTruth = async () => (state.truth ??= await fetch(demoUrl('truth.json')).then(r => r.json()));
-let calTimer;
-function useScale(demo) {
-  clearTimeout(calTimer);
-  let mine = 1.875;
-  try { const s = parseFloat(localStorage.getItem('captrail.sentinel.umPerPx')); if (s > 0) mine = s; } catch {}
-  const um = demo ? state.truth.um_per_px : mine;
+const isDemo = slot => !!(slot === 'scan' ? state.demo : state.pairDemo);
+const scaleOf = slot => (isDemo(slot) ? state.truth.um_per_px : myUm);
+// the scale box always describes the tab you can see, whatever is still loading on the other one
+function showScale() {
+  const slot = slotsOnScreen()[0], demo = isDemo(slot), um = scaleOf(slot);
   $('#umPerPx').value = um; $('#umPerPx').readOnly = demo;
   $('#calHelp').textContent = demo ? `Locked for demo scans, simulated at ${um} µm/px. Load your own image to set your scale.` : CAL_HELP;
 }
 
 async function setScan(frame, demo = null) {
-  useScale(!!demo);
   state.frames.scan = frame; state.demo = demo;
+  showScale();
   if (state.view === 'key' && demo !== 'demo-good') setView('ai');
   await analyze('scan');
 }
@@ -78,8 +78,8 @@ async function setVisit(slot, frames, demo = false) {
     const c = $('#canvas-' + other); c.width = c.width;
     $('#q-' + other).textContent = 'No scan yet.';
   }
-  useScale(demo);
   state.pairDemo = demo;
+  showScale();
   worker.postMessage({ type: 'forget', keys: keysOf(slot) });
   state.frames[slot] = frames.slice(0, BURST);
   await analyze(slot);
@@ -89,7 +89,7 @@ async function setVisit(slot, frames, demo = false) {
 $$('input[type=file][data-slot]').forEach(inp => inp.addEventListener('change', async () => {
   const files = [...inp.files].slice(0, BURST), slot = inp.dataset.slot;
   if (!files.length) return;
-  const urls = files.map(f => URL.createObjectURL(f)), t = slot === 'scan' ? ++scanTicket : 0;
+  const urls = files.map(f => URL.createObjectURL(f)), t = slot === 'scan' ? claimScan() : 0;
   try {
     const frames = await Promise.all(urls.map(loadImage));
     if (t && t !== scanTicket) return;
@@ -98,8 +98,9 @@ $$('input[type=file][data-slot]').forEach(inp => inp.addEventListener('change', 
 }));
 
 let scanTicket = 0;                                   // only the latest request may change the scan on screen
+const claimScan = () => { $('#panel-scan').classList.remove('sn-busy'); return ++scanTicket; };   // and it ends the wait of the one it replaces
 async function demoScan(file) {
-  const t = ++scanTicket, panel = $('#panel-scan');
+  const t = claimScan(), panel = $('#panel-scan');
   panel.classList.add('sn-busy');
   try {
     await demoTruth();
@@ -162,7 +163,7 @@ $$('[data-snap]').forEach(b => b.addEventListener('click', async () => {
     }
   } finally { b.disabled = false; b.textContent = label; }
   stopCamera();
-  if (slot === 'scan') { scanTicket++; await setScan(frames[0]); } else await setVisit(slot, frames);
+  if (slot === 'scan') { claimScan(); await setScan(frames[0]); } else await setVisit(slot, frames);
 }));
 
 /* ---------- analysis ---------- */
@@ -170,7 +171,7 @@ const running = {};
 async function analyze(slot) {
   const mine = state.frames[slot], list = [].concat(mine || []);
   if (!list.length) return;
-  const busy = slot === 'scan' ? $('#panel-scan') : $('#slot-' + slot), t = (running[slot] = (running[slot] || 0) + 1), um = umPerPx();
+  const busy = slot === 'scan' ? $('#panel-scan') : $('#slot-' + slot), t = (running[slot] = (running[slot] || 0) + 1), um = scaleOf(slot);
   busy.classList.add('sn-busy'); say('');
   const slow = setTimeout(() => { $('#working').textContent = 'Analyzing on this device. Large images take a few seconds.'; }, 600);
   try {
@@ -195,8 +196,11 @@ function sharpest(rs) {
 }
 
 const slotsOnScreen = () => ($('#panel-scan').hidden ? ['a', 'b'] : ['scan']);
+let calTimer;
 $('#umPerPx').addEventListener('input', () => {
-  try { localStorage.setItem('captrail.sentinel.umPerPx', String(umPerPx())); } catch {}
+  const v = parseFloat($('#umPerPx').value);
+  myUm = v > 0 ? v : 1.875;
+  try { localStorage.setItem('captrail.sentinel.umPerPx', String(myUm)); } catch {}
   clearTimeout(calTimer);
   calTimer = setTimeout(() => slotsOnScreen().forEach(analyze), 350);
 });
@@ -322,7 +326,7 @@ function renderSlot(slot) {
   labelLoops(g, r, r.k);
   const q = r.quality;
   const used = rs.filter(x => x.quality.verdict !== 'RETAKE').length;
-  $('#q-' + slot).innerHTML = (rs.length > 1 ? `${used} of ${rs.length} captures pass the check. Showing the sharpest.<br>` : '') + `<b class="${q.verdict.toLowerCase()}">${q.verdict}</b> · ${r.loops.length} loops · ${fmt(r.density, 1)} / mm${q.reasons.length ? ' · ' + q.reasons[0] : ''}`;
+  $('#q-' + slot).innerHTML = (rs.length > 1 ? `${used} of ${rs.length} captures pass the check. Showing the sharpest.<br>` : '') + `<b class="${q.verdict.toLowerCase()}">${q.verdict}</b> · ${q.verdict === 'RETAKE' ? 'measurements withheld' : `${r.loops.length} loops · ${fmt(r.density, 1)} / mm`}${q.reasons.length ? ' · ' + q.reasons[0] : ''}`;
 }
 
 /* ---------- change tracker ---------- */
@@ -411,8 +415,8 @@ function select(t) {
   tabs.forEach(x => { const on = x === t; x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1; $('#' + x.getAttribute('aria-controls')).hidden = !on; });
   stopCamera();
   const slots = slotsOnScreen();
-  useScale(slots[0] === 'scan' ? !!state.demo : !!state.pairDemo);
-  for (const x of slots) if ([].concat(state.results[x] || []).some(r => r.um !== umPerPx())) analyze(x);   // the scale changed on the other tab
+  showScale();
+  for (const x of slots) if ([].concat(state.results[x] || []).some(r => r.um !== scaleOf(x))) analyze(x);   // the scale changed on the other tab
 }
 
 /* ---------- reports ---------- */
@@ -545,7 +549,6 @@ async function reveal(level, picked = null) {
       g.drawImage(bad.fr.canvas, 0, 0);
       stamp.innerHTML = `<b>Refused.</b> ${bad.r.quality.reasons[0]}`; stamp.hidden = false;
       cap.textContent = `Simulated scan, checked on this device. Measured anyway, ${bad.wrong} of the ${bad.n} widths we can check would be wrong.`;
-      if (still) return;
       await new Promise(res => setTimeout(res, 3500));
     }
     const { fr, r } = await tryJobs[2];
@@ -603,8 +606,9 @@ const TOUR = [
     async () => {
       select(tabs[0]); await demoTruth();
       const t = await tryOf('demo-good');
-      scanTicket++; useScale(true);
+      claimScan();
       state.demo = t.file; state.frames.scan = t.fr; state.results.scan = t.r;
+      showScale();
       renderScan(); await setView('ai');
     }, '#result-scan'],
   ['Now check its work. Green is what we really drew. Red is what Sentinel marked. The loose red specks are mistakes, and it does not measure them.', () => setView('key'), '#result-scan'],

@@ -86,7 +86,7 @@
         <p id="trialNote2"></p>
         <p id="trialNote3"></p>
         <p><b>What this does not show.</b> Real fingers. These were drawn by the same simulator Sentinel learned from, which favors Sentinel. It is also a test of focus only: the worst glare covered <span data-t="glare">–</span> of a frame, under the 15% limit, so Sentinel never refused a try for glare here. Try 2 above shows heavy glare can fool the old check, not how often it does. Real fingers are the next test, and we have not run it.</p>
-        <p><b>Would a guess do as well?</b> Simulated loops vary little in width, so always answering <span data-t="const">–</span> µm would be within 25% for <span data-t="constIn">–</span> of the loops Sentinel found. Its measured widths are for <span data-t="sentIn">–</span>. Most of the benefit is in avoiding the scans whose widths are far off.</p>
+        <p><b>Would a guess do as well?</b> Simulated loops vary little in width, so always answering <span data-t="const">–</span> µm would be within 25% for <span data-t="constIn">–</span> of the loops Sentinel found. Sentinel’s measured widths are within 25% for <span data-t="sentIn">–</span> of them. Most of the benefit is in avoiding the scans whose widths are far off.</p>
         <p><b>What we left out of the old check.</b> October’s live Best of 8 merges its eight frames, which this test does not copy. It also shows “Too blurry to zoom, retake” at scores of 300 or less. Every simulated try scored <span data-t="max">–</span> or less, good ones included, so that note could not tell them apart, and you could still measure.</p>
       </div>
     </div>
@@ -272,7 +272,7 @@
           <li><b>Accuracy on real fingers.</b> All test data is simulated. On a few real frames, version 1.0 marked some skin texture as capillary and missed soft glare. Version 1.1 has not been checked on real frames. The next step is a study on real images measured by an expert.</li>
           <li><b>Disease.</b> Sentinel measures loops and flags change. It does not diagnose scleroderma, diabetes or anything else.</li>
           <li><b>Rotation.</b> The tracker corrects shifts, not turns. The 3D-printed cradle keeps the finger from turning.</li>
-          <li><b>Zoomed-out scans.</b> Sentinel needs loops at least about 6 pixels wide. Below that it misses many of them, so zoom in.</li>
+          <li><b>Zoomed-out scans.</b> Sentinel misses loops when they are too small in the picture. In simulation it found 96% at 1.75 µm per pixel, 81% at 2.5 and 27% at 3.7. If your loops look tiny, zoom in.</li>
           <li><b>Your calibration.</b> The AI measures pixels and converts them with the scale you enter. A wrong scale gives wrong micrometers.</li>
         </ul>
       </div>

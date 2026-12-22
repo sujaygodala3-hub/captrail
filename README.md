@@ -31,7 +31,9 @@
 | Keep the sharpest, with the best cut-off we could find | 43% (36 to 49%) | 2.6 | 19% |
 | **Sentinel** | 16% (12 to 19%) | 4.1 | 7% |
 
-With one steady light and no glare, the gap is smaller: 32% wrong against 21% with Sentinel, on 60 other fingers. Most of the gain comes from judging blur better, not from refusing: always taking Sentinel's clearest try, with no refusals, gives 16%.
+With one steady light and no glare, the gap is smaller: 32% wrong against 21% with Sentinel, on 60 other fingers.
+
+In the main run, most of the gain comes from judging blur better, not from refusing: always taking Sentinel's clearest try, with no refusals, also gives 16%.
 <!-- /trial-results -->
 
 Every part of Sentinel, tested on its own:

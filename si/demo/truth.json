@@ -1,20 +1,67 @@
 {
+  "um_per_px": 1.6,
   "demo-good": {
-    "blur_px": 2.2222222222222223,
-    "loops": 6,
-    "glare": false
+    "blur_px": 1.4999999999999998,
+    "loops": [
+      {
+        "apex_px": [
+          62,
+          174
+        ],
+        "shape": "crossing",
+        "width_um": 11.79
+      },
+      {
+        "apex_px": [
+          152,
+          129
+        ],
+        "shape": "bushy",
+        "width_um": null
+      },
+      {
+        "apex_px": [
+          272,
+          104
+        ],
+        "shape": "crossing",
+        "width_um": 9.09
+      },
+      {
+        "apex_px": [
+          376,
+          165
+        ],
+        "shape": "crossing",
+        "width_um": 10.04
+      },
+      {
+        "apex_px": [
+          463,
+          173
+        ],
+        "shape": "hairpin",
+        "width_um": 7.72
+      },
+      {
+        "apex_px": [
+          566,
+          151
+        ],
+        "shape": "crossing",
+        "width_um": 10.07
+      }
+    ]
   },
   "demo-blurry": {
-    "blur_px": 12.222222222222221,
-    "loops": 6,
-    "glare": false
+    "blur_px": 9.375
   },
   "demo-glare": {
-    "blur_px": 2.2222222222222223,
-    "loops": 6,
-    "glare_frac": 0.18365559895833333
+    "blur_px": 1.4999999999999998,
+    "glare_frac": 0.2234375
   },
   "demo-pair": {
+    "captures_per_visit": 5,
     "shift_px": [
       22.0,
       -9.0
@@ -22,15 +69,15 @@
     "widened_by": 1.5,
     "widened_loop_apex_px_in_baseline": [
       [
-        146,
-        232
+        141,
+        141
       ],
       [
-        365,
-        166
+        394,
+        168
       ]
     ],
     "loops": 6,
-    "note": "All other loops are unchanged. New noise, focus and lighting in the follow-up."
+    "note": "All other loops are unchanged. Focus, lighting, oil and noise differ between the visits."
   }
 }

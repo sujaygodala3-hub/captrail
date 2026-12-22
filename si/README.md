@@ -1,12 +1,12 @@
 # Captrail Sentinel
 
-On-device AI for the Captrail microscope. Built in December 2026 for the Presidential SI Challenge, on top of the Captrail app.
+On-device AI for the Captrail microscope. Built in December 2026 for the Presidential SI Challenge. It runs on Captrail (the microscope, app and core simulator), which the team built in October 2026 for the Congressional App Challenge.
 
 Sentinel does three jobs, all in the browser. No image leaves the device.
 
 1. **Scan Check.** Estimates focus blur and finds LED glare. Returns GOOD, USABLE or RETAKE, with a plain reason and a fix.
 2. **Loop Map.** Labels every pixel as skin, capillary or glare. Each loop gets a number, a width in µm with a 95% error bar, a height and a tortuosity score.
-3. **Change Tracker.** Aligns two visits by phase correlation and matches loops one to one. It re-measures each loop at the same points in both visits, and a change network gives each loop a probability that it really changed.
+3. **Change Tracker.** Takes up to five captures per visit and uses the sharpest. It aligns the two visits by phase correlation and matches loops one to one, then re-measures each loop at the same points in both visits. A small network gives the chance that the loop really changed, and a linear model estimates by how much.
 
 Live page: https://captrail-app.vercel.app/sentinel.html
 
@@ -19,26 +19,55 @@ There is no exact answer key for real capillary images, so Sentinel learns from 
 | Pixel network | MLP 19 → 32 → 24 → 3 | 19 filters per pixel: flat-field brightness, Hessian ridges at 4 scales, DoG, edges, redness, glare cues | skin / capillary / glare |
 | Focus network | MLP 8 → 16 → 1 | 8 image statistics | blur sigma (drives RETAKE) |
 | Width calibration | Linear, 4 terms | FWHM of the full-resolution profile across each limb, plus blur | lumen width with error bar |
-| Change network | Logistic, 10 features | Paired measurements of one loop at the same points in two visits | probability of real change |
+| Change network | Logistic, 10 features | Paired measurements of one loop at the same points in two visits | chance of a real change |
+| Change size | Linear, same 10 features | same | estimated change in width |
 
-Training data: 360 frames for training, 60 for choosing thresholds and 100 visit pairs. Test data, never used in training: 120 frames and 60 visit pairs.
+Training: 360 frames, 60 for choosing thresholds, and 160 pairs of visits with five captures each. Test, never used in training: 120 frames and 100 pairs of visits.
+
+Within a simulated visit, the captures share skin, texture, lighting, contrast and oil. They differ in focus, a few pixels of movement, sensor noise and JPEG. So combining captures can only remove capture noise, never the differences between visits, which is also the limit on a real finger.
+
+**Loop size matters.** Version 1.0 was trained on frames drawn at 0.65 to 1.25 µm per pixel, where loops are large. Tested at 2.5 µm per pixel it missed about half of them. The loops our rig records are about 8 px wide and 99 px apart (`sims/datasets/captrail-v3`), so version 1.1 trains from 0.75 to 2.2. `train/scale_sweep.py` repeats that test.
 
 ## Results on the held-out simulated test set
 
-These numbers come from `model/metrics.json`. They were computed by the same JavaScript the page runs (`si/train/pipeline.mjs`, `si/train/pairs.mjs`).
+Every number is written here by `train/publish.py` from `model/metrics.json`, computed by the same JavaScript the page runs.
 
+<!-- sentinel-results -->
 | Measure | Result |
 | --- | --- |
-| Capillary pixels, Dice | 0.70 (precision 0.75, recall 0.65) |
-| Glare pixels, Dice | 0.95 |
-| Loops found, recall / precision | 91% / 76% (340 true loops, on scans that pass the check) |
-| Width, median error vs exact truth | 9.9% (282 loops) |
-| 95% error bars that contain the truth | 96% |
-| Scan check agrees with truth | 92.5% (catches 92% of unmeasurable scans; rejects all blank frames) |
-| Re-aligning a re-seated finger | median 0.53 px error, 92% within 3 px |
-| Change network, loops widened or narrowed by 23 to 70% | 56% flagged; 87% of unchanged loops left alone |
+| Capillary pixels, Dice | 0.61 (precision 0.66, recall 0.56) |
+| Glare pixels, Dice | 0.94 |
+| Loops found, recall / precision | 87% / 74% (325 true loops, on scans that pass the check) |
+| Width, median error against exact truth | 13.6% (254 loops; median bias -5.3%) |
+| 95% error bars that contain the truth | 98% |
+| Scan Check agrees with truth | 90.0% (sends back 90% of unusable scans, passes 90% of usable ones) |
+| Re-aligning a re-seated finger | median 0.23 working px, 99% within 3 px |
 
-**What these numbers do not show:** accuracy on real fingers. Every number above is from simulated scans. A quick local check on the team's real frames shows Sentinel finds the main loops, but it also marks some skin texture as capillary, and it misses soft real glare. The next step is a study on expert-labeled real images. Sentinel does not diagnose any disease.
+Change detection, on the same 100 unseen pairs of visits. Loops were widened by 1.3 to 1.7x or narrowed to 0.6 to 0.77x:
+
+| Captures per visit | Changed loops caught | Unchanged loops left alone | Pairs passing the check | Loops (changed / unchanged) |
+| --- | --- | --- | --- | --- |
+| One | 58% (49 to 68%) | 93% (90 to 97%) | 69 | 91 / 244 |
+| **Sharpest one of five (used on the page)** | 56% (47 to 66%) | 95% (91 to 97%) | 75 | 108 / 267 |
+| First three, combined | 55% (46 to 65%) | 94% (90 to 97%) | 72 | 102 / 251 |
+| Five, combined | 50% (42 to 60%) | 95% (91 to 97%) | 72 | 105 / 260 |
+
+Ranges are 95% intervals from resampling whole visits. Combining captures did not help: the four rows agree within their intervals. The noise that hides a change comes from the visit (oil, light, finger position), not from the camera.
+<!-- /sentinel-results -->
+
+How it holds up as loops get smaller (`train/scale_sweep.py`, 20 in-focus simulated scans per row):
+
+| Simulated scale, µm per pixel | Loops found | Real loops among those reported | Width error, median |
+| --- | --- | --- | --- |
+| 0.9 | 99% | 91% | 15% |
+| 1.25 | 100% | 94% | 13% |
+| 1.75 | 96% | 93% | 9% |
+| 2.5 | 81% | 96% | 8% |
+| 3.745 | 27% | 97% | 40% |
+
+The loops our rig records are about as large in pixels as the 1.75 row. If yours look much smaller, zoom in.
+
+**What these numbers do not show:** accuracy on real fingers. Every number above is from simulated scans. A quick look at version 1.0 on the team's real frames showed it found the main loops, but also marked some skin texture as capillary and missed soft real glare. Version 1.1 has not been checked on real frames yet. The next step is a study on expert-labeled real images. Sentinel does not diagnose any disease.
 
 ## Files
 
@@ -49,18 +78,23 @@ These numbers come from `model/metrics.json`. They were computed by the same Jav
 | `sentinel-ui.js`, `sentinel.css`, `../sentinel.html` | The page |
 | `model/sentinel-v1.json` | All trained weights and thresholds (~35 KB) |
 | `model/metrics.json` | Test-set results |
-| `demo/` | Simulated demo scans and `truth.json`, the answers they were made with |
+| `../sw.js` | Saves the page and model so it works offline after one visit |
+| `demo/` | Simulated demo scans, the drawn capillaries (`demo-truth.png`) and `truth.json`, the answers they were made with |
 | `train/` | Simulator wrapper, data generator, Python mirror of the features, training and evaluation |
 
 ## Reproduce
 
 ```bash
 pip install -r sims/requirements.txt
-python si/train/gen.py DATA --train 360 --val 60 --test 120 --pairs 60 --train-pairs 100
-python si/train/train.py pixel DATA OUT
-python si/train/train.py heads DATA OUT
-python si/train/train.py eval  DATA OUT       # writes OUT/sentinel-v1.json and OUT/metrics.json
+python si/train/gen.py DATA                   # 540 scans with pixel-level truth
+python si/train/gen_bursts.py BURSTS          # 260 pairs of visits, five captures each
+python si/train/train.py pixel  DATA   OUT
+python si/train/train.py heads  DATA   OUT
+python si/train/train.py change BURSTS OUT
+python si/train/train.py eval   DATA   OUT    # writes OUT/sentinel-v1.json and OUT/metrics.json
+python si/train/publish.py OUT                # copies them in and updates every published number
 python si/train/make_demos.py si/demo
+python si/train/scale_sweep.py SWEEP          # how it holds up as loops get smaller
 python si/train/make_parity_fixture.py        # JS vs Python feature check for npm test
 npm test
 ```

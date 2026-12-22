@@ -35,7 +35,7 @@ def random_look(rng, size=(640, 480)):
     lk = replace(
         lk,
         size=size,
-        px_um=float(rng.uniform(0.65, 1.25)),        # loop size in pixels varies with zoom and anatomy
+        px_um=float(np.exp(rng.uniform(np.log(0.75), np.log(2.2)))),   # covers the rig: its loops are ~8 px wide, ~99 px apart
         contrast=(0.06, 0.40),
         sigma_um=(1.5, 16.0),                        # sharp to badly out of focus (quality gate needs both)
         sigma_ramp=(0.8, 1.4),
@@ -106,12 +106,18 @@ def widen(objs, idx, factor):
     return out
 
 
-def render(rng, look, objs, sigma_um=None, anatomy_seed=None):
+def render(rng, look, objs, sigma_um=None, anatomy_seed=None, visit_seed=None):
     """Render objs (placed in um) with `look`. Returns dict(img, vessel, glare, sigma_px, meta, objs).
 
     Follows capsim.render_rgb.render_scene step for step, keeping the masks. anatomy_seed fixes the
     per-loop visibility field (how deep each loop sits under the skin), which belongs to the finger,
-    not to the visit: scanning the same finger twice should reuse it."""
+    not to the visit: scanning the same finger twice should reuse it. visit_seed fixes everything that belongs
+    to one visit (skin tone, texture, lighting, contrast, bubbles, specks), so several captures from the same
+    visit share it and differ only in focus, position, sensor noise and JPEG. Averaging a burst can then only
+    remove capture noise, as in real life, never the differences between visits."""
+    cap = rng
+    if visit_seed is not None:
+        rng = np.random.default_rng(visit_seed)
     w_px, h_px = look.size
     px = look.px_um
     f = max(1, math.ceil(px / look.fine_um - 1e-9))
@@ -213,6 +219,8 @@ def render(rng, look, objs, sigma_um=None, anatomy_seed=None):
         glare = np.maximum(glare, a)
         img = img * (1 - a[..., None]) + np.array([1.08, 1.06, 0.98])[None, None, :] * a[..., None]
 
+    if visit_seed is not None:
+        rng = cap                                  # from here on: this capture's own noise
     photons = R._lu(rng, look.photons)
     rn = R._lu(rng, look.read_noise)
     img = rng.poisson(np.clip(img, 0, None) * photons) / photons + rng.normal(0, rn, img.shape)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Research workspace | CapTrail</title>
+<title>Microscope | Captrail</title>
 <meta name="description" content="Connect the USB microscope, capture nailfold images, calibrate to micrometers and send scans to the Captrail model.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
@@ -256,7 +256,7 @@
         <h3><span class="n">04</span>Optional external commentary <span class="exp-tag">Experimental, not a diagnosis</span></h3>
         <p>An optional external model can describe your image. This is separate from the trained research workflow above, and cannot establish anatomy or diagnosis.</p>
         <div class="row"><button class="pb red" id="btnAnalyze" disabled>Experimental visual review</button><button class="pb" id="btnTrained" disabled hidden>Trained capillary model</button></div>
-        <label class="consent-row"><input type="checkbox" id="externalReviewConsent"><span>I separately agree to send this image to Anthropic for experimental commentary. This is not the trained CapTrail model.</span></label>
+        <label class="consent-row"><input type="checkbox" id="externalReviewConsent"><span>I separately agree to send this image to Anthropic for experimental commentary. This is not the trained Captrail model.</span></label>
         <div class="status" id="aiStatus"><i></i><span>Model not connected yet</span></div>
         <ul class="findings" id="findings"></ul>
         <p class="ai-note" id="aiNote" hidden></p>
@@ -271,7 +271,7 @@
   </section>
 </details>
 
-<section class="research-workspace" aria-label="CapTrail research workspace">
+<section class="research-workspace" aria-label="Captrail research workspace">
   <div class="work-heading"><div><div class="overline"><span class="berry-dot"></span> PRIVATE RESEARCH WORKSPACE <span class="version-tag">V7</span></div><h1>See the detail.<br><em>Follow the evidence.</em></h1><p>Your microscope images, trained detection, and a closer look at every candidate.</p></div><div class="workspace-actions"><button class="r-btn" id="openCalibration">Calibration</button><button class="r-btn" id="openCapture"><span aria-hidden="true">⊙</span> Connect microscope</button><button class="r-btn primary" id="sessionButton"><span aria-hidden="true">↗</span> Sign in</button></div></div>
   <nav class="work-nav" aria-label="Workspace sections"><a class="active" href="#researchStage">Image workspace</a><a href="#savedSessions">Saved sessions <span id="sessionCount">—</span></a><a href="#captureStudio">Capture studio</a><span class="research-badge">RESEARCH USE ONLY</span></nav>
   <div id="researchMessage" class="r-message" role="status" aria-live="polite" hidden></div>
@@ -317,7 +317,7 @@
 </section>
 
 
-<div class="research-footer"><span><strong>CapTrail</strong> / A closer look, responsibly.</span><span>Private research · Anatomical and clinical validation remain incomplete.</span></div></main>
+<div class="research-footer"><span><strong>Captrail</strong> / A closer look, responsibly.</span><span>Private research · Anatomical and clinical validation remain incomplete.</span></div></main>
 
 <!-- Voice assistant: speech is recognized by the browser; only the question text is sent to /api/voice. -->
 <button class="mic" id="micBtn" type="button" aria-label="Talk to Captrail" title="Talk to Captrail (or hold Space)" hidden>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sentinel AI | Captrail</title>
-<meta name="description" content="Captrail Sentinel: in-browser AI that checks every nailfold scan, maps and measures each capillary loop, and tracks changes between visits. Trained on physics simulations, runs on your device.">
+<meta name="description" content="Captrail Sentinel is on-device AI for a $32 nailfold microscope. It rejects bad scans, measures every capillary loop with an error bar, and tells real change from noise.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -24,38 +24,52 @@
 <link rel="stylesheet" href="si/sentinel.css">
 </head>
 <body class="sentinel">
+<a class="sn-skip" href="#lab">Skip to the live lab</a>
 <div id="site-header"></div>
 <main>
 
   <!-- HERO -->
   <section class="sn-hero" data-header="dark">
     <div class="sn-grid-bg" aria-hidden="true"></div>
-    <div class="wrap">
-      <p class="eyebrow">Captrail Sentinel · AI layer</p>
-      <h1>The microscope<br>now has a <em>second opinion</em>.</h1>
-      <p class="sn-sub">Sentinel is an AI that watches every scan. It tells you when to retake, maps and measures each capillary loop with error bars, and spots loops that changed since the last visit. It runs entirely on your device. No image leaves the browser.</p>
-      <div class="sn-cta">
-        <a class="btn btn-red" href="#lab">Try it now</a>
-        <a class="btn sn-btn-line" href="#how">How it works</a>
+    <div class="wrap sn-hero-grid">
+      <div>
+        <p class="eyebrow">Captrail Sentinel</p>
+        <h1>It knows when it&nbsp;<em>can’t</em>&nbsp;see.</h1>
+        <p class="sn-sub">A $32 microscope can photograph the smallest blood vessels in your finger. Sentinel is the AI that makes those photos trustworthy: it rejects bad scans, measures every loop with an error bar, and tells real change from noise. All of it runs on your device.</p>
+        <div class="sn-cta">
+          <button class="btn btn-red" id="startTour" type="button">Take the guided demo</button>
+          <a class="btn sn-btn-line" href="#lab">Use your own scan</a>
+        </div>
       </div>
-      <dl class="sn-hero-stats" id="heroStats">
-        <div><dt>Runs on</dt><dd>Your device</dd></div>
-        <div><dt>Trained on</dt><dd><span data-m="train_frames">360</span> simulated scans</dd></div>
-        <div><dt>Capillary Dice</dt><dd data-m="dice">…</dd></div>
-        <div><dt>Change detection</dt><dd data-m="sens">…</dd></div>
-      </dl>
+      <figure class="sn-live">
+        <div class="sn-live-frame"><canvas id="heroCanvas" width="640" height="480" role="img" aria-label="Sentinel mapping the capillary loops on a simulated scan"></canvas><i id="heroSweep" aria-hidden="true"></i></div>
+        <figcaption id="heroCap">Starting Sentinel in your browser…</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- NEED -->
+  <section class="sn-need" id="need">
+    <div class="wrap">
+      <h2>In most of Georgia, nobody nearby can do this scan.</h2>
+      <p class="sn-lead">When fingers turn white in the cold, a look at the nailfold capillaries helps a doctor judge whether it is harmless or an early sign of scleroderma. That look takes a costly instrument and a specialist who can read it.</p>
+      <div class="sn-need-grid">
+        <div><b>132 of 159</b><p>Georgia counties had no rheumatologist, in the state’s own workforce report.</p><a href="https://healthcareworkforce.georgia.gov/document/publication/rheumatologist-distribution-georgia-2015/download" target="_blank" rel="noopener">Georgia Board for Physician Workforce, 2015 data ↗</a></div>
+        <div><b>0.81 = 0.81</b><p>Judged by capillary width, a USB microscope told scleroderma patients from healthy people as well as the clinical instrument did (area under the ROC curve, 40 people).</p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8328506" target="_blank" rel="noopener">Berks et al., Rheumatology, 2021 ↗</a></div>
+        <div><b>Width</b><p>So width is the number worth getting right on a cheap microscope. It is what Sentinel measures, with an error bar every time. Counting loops did not hold up on USB in the same study (0.48), so we do not lean on it.</p><a href="#card">See how close it gets ↓</a></div>
+      </div>
+      <p class="sn-who"><strong>Who it is for:</strong> a nurse or primary care doctor, far from a specialist, who needs to know if a scan is good enough to send and whether anything changed since last time. A clinician makes every decision.</p>
     </div>
   </section>
 
   <!-- THREE JOBS -->
   <section class="sn-jobs" id="jobs">
     <div class="wrap">
-      <p class="eyebrow">Three jobs</p>
       <h2>Check. Map. Track.</h2>
       <div class="sn-job-grid">
-        <article><span class="sn-num">01</span><h3>Scan Check</h3><p>A focus network estimates blur and a pixel network finds LED glare. Bad scans get a plain reason and a fix before anyone measures them.</p></article>
-        <article><span class="sn-num">02</span><h3>Loop Map</h3><p>Every pixel is labeled skin, capillary or glare. Each loop gets a number, a width in micrometers with a 95% error bar, a height and a tortuosity score.</p></article>
-        <article><span class="sn-num">03</span><h3>Change Tracker</h3><p>Two visits are aligned by phase correlation. Loops are matched one to one and re-measured at the same points, and a change network decides which differences are real.</p></article>
+        <article><h3>Scan Check</h3><p>One network estimates focus blur, another finds LED glare. A bad scan gets a plain reason and a fix while the finger is still in the cradle.</p></article>
+        <article><h3>Loop Map</h3><p>Every pixel is labeled skin, capillary or glare. Each loop gets a number, a width in micrometers with a 95% error bar, a height and a tortuosity score.</p></article>
+        <article><h3>Change Tracker</h3><p>Two visits are lined up, every loop is matched and measured again at the same points, and a small network decides which differences are real.</p></article>
       </div>
     </div>
   </section>
@@ -65,9 +79,8 @@
     <div class="wrap">
       <div class="sn-lab-head">
         <div>
-          <p class="eyebrow">Live lab</p>
-          <h2>Run Sentinel on a scan.</h2>
-          <p class="sn-lead">Use your own microscope image, the microscope itself, or a simulated demo scan with known truth.</p>
+          <h2>Run it yourself.</h2>
+          <p class="sn-lead">Use a simulated scan and check Sentinel against the answer key, or bring your own image or microscope.</p>
         </div>
         <label class="sn-cal">Scale
           <span><input id="umPerPx" type="number" min="0.1" max="50" step="0.001" value="3.745" inputmode="decimal" aria-describedby="calHelp"> µm / px</span>
@@ -79,6 +92,8 @@
         <button role="tab" id="tab-scan" aria-controls="panel-scan" aria-selected="true">Scan Check + Loop Map</button>
         <button role="tab" id="tab-track" aria-controls="panel-track" aria-selected="false" tabindex="-1">Change Tracker</button>
       </div>
+
+      <p class="sn-note" id="labNote" role="alert" hidden></p>
 
       <!-- SCAN -->
       <div class="sn-panel" role="tabpanel" id="panel-scan" aria-labelledby="tab-scan">
@@ -102,11 +117,12 @@
                 <button aria-pressed="false" data-view="orig">Original</button>
                 <button aria-pressed="true" data-view="ai">AI map</button>
                 <button aria-pressed="false" data-view="heat">Confidence</button>
+                <button aria-pressed="false" data-view="key" id="keyBtn" hidden>Answer key</button>
               </div>
               <span class="sn-time" id="time-scan"></span>
             </div>
             <canvas id="canvas-scan" aria-label="Scan with Sentinel overlay"></canvas>
-            <p class="sn-legend"><i class="lg-cap"></i>Capillary <i class="lg-glare"></i>Glare <i class="lg-apex"></i>Loop apex + number</p>
+            <p class="sn-legend"><i class="lg-cap"></i>Capillary <i class="lg-glare"></i>Glare <i class="lg-apex"></i>Loop apex + number <span id="keyLegend" hidden><i class="lg-key"></i>What was really drawn</span></p>
           </div>
           <aside class="sn-side">
             <div class="sn-verdict" id="verdict-scan"></div>
@@ -123,7 +139,7 @@
           <div class="sn-table-wrap">
             <table class="sn-table" id="table-scan">
               <caption>Loop map. Widths are lumen widths, corrected with the calibration fitted on simulations. ± is the 95% error bar.</caption>
-              <thead><tr><th>#</th><th>Width</th><th>Height</th><th>Tortuosity</th><th>Apex (px)</th></tr></thead>
+              <thead><tr><th>#</th><th>Width</th><th id="thTrue" hidden>True width</th><th>Height</th><th>Tortuosity</th><th>Apex (px)</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -132,36 +148,38 @@
 
       <!-- TRACK -->
       <div class="sn-panel" role="tabpanel" id="panel-track" aria-labelledby="tab-track" hidden>
+        <p class="sn-tip">Take up to five captures per visit. Sentinel checks them all and compares the sharpest one from each visit.</p>
         <div class="sn-pair">
           <div class="sn-slot" id="slot-a">
             <h3>Baseline visit</h3>
             <div class="sn-source">
-              <label class="sn-file btn btn-ghost">Upload<input type="file" accept="image/*" data-slot="a" hidden></label>
+              <label class="sn-file btn btn-ghost">Upload 1 to 5 images<input type="file" accept="image/*" data-slot="a" multiple hidden></label>
               <button class="btn btn-ghost" data-camera="a">Microscope</button>
             </div>
-            <div class="sn-camera" id="camera-a" hidden><video playsinline muted></video><div><button class="btn btn-red" data-snap="a">Capture</button> <button class="btn btn-ghost" data-stop>Stop</button></div></div>
+            <div class="sn-camera" id="camera-a" hidden><video playsinline muted></video><div><button class="btn btn-red" data-snap="a">Capture 5</button> <button class="btn btn-ghost" data-stop>Stop</button></div></div>
             <canvas id="canvas-a" aria-label="Baseline scan"></canvas>
             <p class="sn-slot-q" id="q-a">No scan yet.</p>
           </div>
           <div class="sn-slot" id="slot-b">
             <h3>Follow-up visit</h3>
             <div class="sn-source">
-              <label class="sn-file btn btn-ghost">Upload<input type="file" accept="image/*" data-slot="b" hidden></label>
+              <label class="sn-file btn btn-ghost">Upload 1 to 5 images<input type="file" accept="image/*" data-slot="b" multiple hidden></label>
               <button class="btn btn-ghost" data-camera="b">Microscope</button>
             </div>
-            <div class="sn-camera" id="camera-b" hidden><video playsinline muted></video><div><button class="btn btn-red" data-snap="b">Capture</button> <button class="btn btn-ghost" data-stop>Stop</button></div></div>
+            <div class="sn-camera" id="camera-b" hidden><video playsinline muted></video><div><button class="btn btn-red" data-snap="b">Capture 5</button> <button class="btn btn-ghost" data-stop>Stop</button></div></div>
             <canvas id="canvas-b" aria-label="Follow-up scan"></canvas>
             <p class="sn-slot-q" id="q-b">No scan yet.</p>
           </div>
         </div>
         <div class="sn-source sn-demo-row">
-          <span class="sn-or">Simulated demo pair: the same finger twice, re-seated, with some loops changed on purpose</span>
+          <span class="sn-or">Simulated demo: the same finger on two visits, re-seated, with two loops widened on purpose</span>
           <button class="sn-chip" id="demoPair">Load demo pair</button>
         </div>
         <div class="sn-track-out" id="result-track" hidden>
+          <p class="sn-answer" id="trackKey" hidden></p>
           <div class="sn-track-stats">
             <div><span>Alignment</span><b id="t-shift"></b><small id="t-snr"></small></div>
-            <div><span>Matched loops</span><b id="t-matched"></b></div>
+            <div><span>Matched loops</span><b id="t-matched"></b><small id="t-mode"></small></div>
             <div class="hot"><span>Changed beyond noise</span><b id="t-flagged"></b></div>
             <div><span>Only in one visit</span><b id="t-onesided"></b></div>
           </div>
@@ -174,12 +192,12 @@
               </div>
             </div>
             <canvas id="canvas-track" aria-label="Aligned comparison"></canvas>
-            <p class="sn-legend"><i class="lg-a"></i>Baseline capillaries <i class="lg-b"></i>Follow-up capillaries <i class="lg-flag"></i>Flagged loop</p>
+            <p class="sn-legend"><i class="lg-a"></i>Baseline capillaries <i class="lg-b"></i>Follow-up capillaries <i class="lg-apex"></i>Both <i class="lg-flag"></i>Flagged loop</p>
           </div>
           <div class="sn-table-wrap">
             <table class="sn-table" id="table-track">
-              <caption>Matched loops. Change is measured at the same points of each loop in both visits, after removing the shift shared by the whole frame. A loop is flagged when the change network's probability passes its threshold and the change is at least 15%.</caption>
-              <thead><tr><th>#</th><th>Baseline width</th><th>Follow-up width</th><th>Change</th><th>Change probability</th><th>Sentinel says</th></tr></thead>
+              <caption>Matched loops. Change is estimated from the same points of each loop in both visits, after removing the shift shared by the whole frame. A loop is flagged when the probability of a real change passes the threshold set in training.</caption>
+              <thead><tr><th>#</th><th>Baseline width</th><th>Follow-up width</th><th>Estimated change</th><th>Chance it is real</th><th>Sentinel says</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -193,22 +211,21 @@
   <!-- HOW -->
   <section class="sn-how" id="how" data-header="dark">
     <div class="wrap">
-      <p class="eyebrow">How it works</p>
-      <h2>Trained on physics, not guesses.</h2>
-      <p class="sn-lead">Real capillary images have no exact answer key: nobody knows the true width of a loop to the micrometer. So we built one. Our microscope simulator draws loops with known geometry, then passes them through the optics of our $32 microscope: blur, glare, oil bubbles, sensor noise and JPEG. Every training pixel has a perfect label.</p>
+      <h2>We built the answer key first.</h2>
+      <p class="sn-lead">Nobody knows the exact width of a real capillary, so there is nothing to grade an AI against. We wrote a physics simulator that draws loops of known size and photographs them through our own microscope’s flaws: blur, glare, oil bubbles, sensor noise, compression. Every training pixel comes with the right answer, and no patient image is used.</p>
       <ol class="sn-pipe">
-        <li><b>Simulate</b><span>540 frames and 160 visit pairs from <code>sims/capsim</code>, with the microscope's own look: blur, glare, bubbles, noise.</span></li>
-        <li><b>19 filters per pixel</b><span>Flat-field brightness, Hessian ridge strength at four scales, difference of Gaussians, edges, redness and glare cues.</span></li>
-        <li><b>Pixel network</b><span>A 19 → 32 → 24 → 3 neural network labels each pixel skin, capillary or glare.</span></li>
-        <li><b>Focus network</b><span>Eight image statistics → estimated blur. Drives PASS or RETAKE.</span></li>
-        <li><b>Loop analysis</b><span>Each capillary is thinned to a skeleton. Across every limb point, the full-resolution intensity profile gives a width (FWHM), corrected for blur by a calibration fitted on simulations.</span></li>
-        <li><b>Align</b><span>Phase correlation of the two capillary maps finds how far the finger moved, to a fraction of a pixel.</span></li>
-        <li><b>Change network</b><span>Each matched loop is re-measured at the same points in both visits. Ten paired measurements → probability that the loop really changed.</span></li>
+        <li><b>Simulate</b><span>540 scans and <i data-m="visits">260</i> pairs of visits, sized like the loops our rig sees.</span></li>
+        <li><b>Filter</b><span>19 measurements at every pixel: ridges at four scales, edges, redness, glare cues.</span></li>
+        <li><b>Label</b><span>A neural network (19, 32, 24, 3) calls each pixel skin, capillary or glare.</span></li>
+        <li><b>Judge</b><span>A second network turns eight image statistics into a blur estimate: GOOD, USABLE or RETAKE.</span></li>
+        <li><b>Measure</b><span>The brightness profile across each vessel gives a width, corrected for blur, with an error bar.</span></li>
+        <li><b>Align</b><span>Phase correlation finds how far the finger moved between captures and between visits.</span></li>
+        <li><b>Compare</b><span>Ten paired measurements per loop become a probability that the loop really changed.</span></li>
       </ol>
       <div class="sn-why">
-        <div><h3>Why on-device</h3><p>Medical images are private. The whole model is a <span data-m="size">small</span> file that runs in your browser, so it works offline, costs nothing per scan and never sends an image anywhere.</p></div>
-        <div><h3>Why physics simulation</h3><p>Hand-drawn labels on blurry images disagree by several micrometers. Simulated truth is exact, so we can measure the AI's error honestly and give every width a real error bar.</p></div>
-        <div><h3>Why error bars</h3><p>A width without uncertainty can't tell a real change from noise. Sentinel's error bars and change threshold come from its measured test-retest noise on simulated scans of the same finger.</p></div>
+        <div><h3>Why on the device</h3><p>Medical images are private. The whole model is a <span data-m="size">small</span> file that runs in the browser. After one visit this page also works with no internet, which matters in a rural clinic. <span id="offline"></span></p></div>
+        <div><h3>Why not a big chatbot</h3><p>A general model can describe a picture. It cannot give a width in micrometers with an error it has been tested on. A 35 KB specialist can, and it runs on an old laptop.</p></div>
+        <div><h3>Why error bars</h3><p>A width alone cannot tell change from noise. Every number here carries its uncertainty, and a clinician sees it.</p></div>
       </div>
     </div>
   </section>
@@ -216,23 +233,60 @@
   <!-- MODEL CARD -->
   <section class="sn-card" id="card">
     <div class="wrap">
-      <p class="eyebrow">Model card</p>
-      <h2>Measured honestly.</h2>
-      <p class="sn-lead">Every number below is computed by the same JavaScript the page runs, on <b data-m="test_frames">120</b> simulated test scans and <b data-m="pairs">60</b> visit pairs the AI never saw in training.</p>
+      <h2>Tested on scans it had never seen.</h2>
+      <p class="sn-lead">These numbers come from the same code this page runs, on <b data-m="test_frames">120</b> simulated scans and <b data-m="test_visits">100</b> simulated pairs of visits kept out of training.</p>
       <div class="sn-metrics" id="metrics"></div>
+      <div class="sn-burst" id="burst" hidden>
+        <div>
+          <h3>An idea that did not work</h3>
+          <div id="burstText"></div>
+        </div>
+        <figure><div id="roc"></div><figcaption>Every point is one possible alarm threshold. Up and to the left is better. Dots mark the thresholds, chosen on training visits only.</figcaption></figure>
+      </div>
       <div class="sn-limits">
         <h3>What these numbers do not show</h3>
         <ul>
-          <li>Accuracy on real fingers. All test data is simulated. A study against expert-labeled real images is our next step.</li>
-          <li>Disease detection. Sentinel measures loops and flags changes. It does not diagnose scleroderma, diabetes or anything else.</li>
-          <li>Rotation. The change tracker corrects shifts, not rotations. The 3D-printed cradle keeps the finger from rotating.</li>
-          <li>Micrometers depend on your calibration. The AI measures in pixels and converts with the µm/px you enter.</li>
+          <li><b>Accuracy on real fingers.</b> All test data is simulated. The next step is a study on real images measured by an expert.</li>
+          <li><b>Disease.</b> Sentinel measures loops and flags change. It does not diagnose scleroderma, diabetes or anything else.</li>
+          <li><b>Rotation.</b> The tracker corrects shifts, not turns. The 3D-printed cradle keeps the finger from turning.</li>
+          <li><b>Zoomed-out scans.</b> Sentinel needs loops at least about 6 pixels wide. Below that it misses many of them, so zoom in.</li>
+          <li><b>Your calibration.</b> The AI measures pixels and converts them with the scale you enter. A wrong scale gives wrong micrometers.</li>
         </ul>
       </div>
-      <p class="sn-src">Code, training scripts and tests: <a href="https://github.com/sujaygodala3-hub/captrail/tree/main/si" target="_blank" rel="noopener">github.com/sujaygodala3-hub/captrail/si</a></p>
+    </div>
+  </section>
+
+  <!-- PROCESS -->
+  <section class="sn-process" id="process">
+    <div class="wrap">
+      <h2>What broke, and what we did.</h2>
+      <div class="sn-table-wrap"><table class="sn-table sn-fails">
+        <thead><tr><th>What we tried</th><th>What happened</th><th>What we changed</th></tr></thead>
+        <tbody>
+          <tr><td>Width = vessel area ÷ length</td><td>Almost no link to the true width</td><td>Measure the brightness profile across the vessel at full resolution</td></tr>
+          <tr><td>Name each loop’s shape with AI</td><td>Worse than always guessing the most common shape</td><td>Removed it. We report a measured tortuosity score</td></tr>
+          <tr><td>Flag any loop whose width moved</td><td>Focus and lighting move every loop together</td><td>Subtract the shift the whole frame shares, then judge each loop</td></tr>
+          <tr><td>Combine five captures per visit to cancel noise</td><td>No better than one capture on 100 unseen pairs of visits</td><td>Use the sharpest capture. The real noise is between visits</td></tr>
+          <tr><td>Train at one zoom level</td><td>Missed about half the loops when they were half as large</td><td>Retrained across the sizes our rig really sees</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="sn-prov" id="provenance">
+        <h3>What is new, and what came before</h3>
+        <p>Sentinel is our entry in the Presidential SI Challenge. It runs on Captrail, which we built earlier. Here is the line between them.</p>
+        <div class="sn-prov-grid">
+          <div><h4>October 2026: Captrail, the platform</h4><ul><li>The $32 microscope rig and 3D-printed cradle</li><li>The Microscope page and its loop-shape model</li><li>The physics simulator’s drawing and optics code</li></ul><p>Built for the Congressional App Challenge. Not part of this entry.</p></div>
+          <div class="new"><h4>December 2026: Sentinel, the entry</h4><ul><li>Scan Check, Loop Map and Change Tracker</li><li>All three trained networks and the width calibration</li><li>The training scans with pixel-level answers, and every test on this page</li></ul><p>Every file is in <a href="https://github.com/sujaygodala3-hub/captrail/tree/main/si" target="_blank" rel="noopener"><code>si/</code></a>, with its history in git.</p></div>
+        </div>
+        <p class="sn-src">Sentinel’s code and training scripts were written with help from Claude (Anthropic). Methods, data and reproduction steps: <a href="https://github.com/sujaygodala3-hub/captrail/blob/main/si/README.md" target="_blank" rel="noopener">model card</a>.</p>
+      </div>
     </div>
   </section>
 </main>
+<div class="sn-tour" id="tour" role="dialog" aria-label="Guided demo" hidden>
+  <div><small id="tourStep"></small><p id="tourText" aria-live="polite"></p></div>
+  <div class="sn-tour-btns"><button type="button" id="tourStop">Close</button><button type="button" class="btn btn-red" id="tourNext">Next</button></div>
+</div>
 <div id="site-footer"></div>
 <script src="site.js"></script>
 <script type="module" src="si/sentinel-ui.js"></script>

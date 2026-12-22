@@ -20,21 +20,26 @@ self.onmessage = async ({ data: m }) => {
       self.postMessage({ type: 'ready', version: model.version });
     } else if (m.type === 'analyze') {
       const r = S.analyze(model, m.data, m.width, m.height, m.umPerPx);
+      r.fx = null;                                   // the pixel features are large and not needed again
       cache.set(m.key, r);
       const s = summary(m.key, r);
       self.postMessage({ type: 'analyzed', id: m.id, result: s });
     } else if (m.type === 'compare') {
-      const A = cache.get(m.a), B = cache.get(m.b);
-      if (!A || !B) throw new Error('Both scans need to be analyzed first.');
-      if (A.img.w !== B.img.w || A.img.h !== B.img.h) throw new Error('The two scans must have the same size. Use the same microscope settings for both visits.');
+      // a and b are lists of keys: one capture, or a burst from the same visit
+      const A = m.a.map(k => cache.get(k)), B = m.b.map(k => cache.get(k)), all = [...A, ...B];
+      if (all.some(r => !r)) throw new Error('Both visits need to be analyzed first.');
+      if (all.some(r => r.img.w !== A[0].img.w || r.img.h !== A[0].img.h)) throw new Error('All captures must have the same size. Use the same microscope settings for both visits.');
       const c = S.compare(model, A, B);
       self.postMessage({
         type: 'compared', id: m.id, result: {
           reg: c.reg, flagged: c.flagged,
+          leadA: m.a[A.indexOf(S.pickBurst(A)[0])], leadB: m.b[B.indexOf(S.pickBurst(B)[0])],
           matches: c.matches.map(x => ({ a: x.a.id, b: x.b.id, aW: x.a.widthUm, bW: x.b.widthUm, deltaUm: x.deltaUm, p: x.p, rel: x.rel, flag: x.flag })),
           lost: c.lost.map(l => l.id), gained: c.gained.map(l => l.id),
         },
       });
+    } else if (m.type === 'forget') {
+      for (const k of m.keys) cache.delete(k);
     }
   } catch (e) {
     self.postMessage({ type: 'error', id: m.id, message: e.message || String(e) });

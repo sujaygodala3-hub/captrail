@@ -3,7 +3,7 @@ on:
   push:
     branches: [feature/trained-captrail-ai-integration, feature/research-workstation-v6]
   pull_request:
-    paths: ['api/**', 'research/**', 'capture-core.js', 'ml-analysis.js', 'scan.html', 'tests/**', 'scripts/**', 'package*.json']
+    paths: ['api/**', 'research/**', 'capture-core.js', 'ml-analysis.js', 'scan.html', 'si/**', 'sentinel.html', 'sw.js', 'tests/**', 'scripts/**', 'package*.json']
 permissions:
   contents: read
 jobs:

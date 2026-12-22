@@ -19,3 +19,4 @@ playwright-report/
 
 # keep the template (no secrets) in git
 !.env.example
+__pycache__/

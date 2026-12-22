@@ -346,8 +346,8 @@
   <section class="snb" id="sentinel">
     <div class="wrap snb-in">
       <div>
-        <h2 class="rv">Sentinel knows when it can’t see.</h2>
-        <p class="rv">Our newest AI runs entirely in your browser. It rejects bad scans before anyone measures them, puts an error bar on every loop width, and tells real change from noise between visits.</p>
+        <h2 class="rv">A blurry scan still gives a number. Sentinel catches it.</h2>
+        <p class="rv">Our newest AI refuses a scan it cannot measure, says how to fix it, and puts an error bar on every width it does report. On 150 simulated fingers, <b data-trial="october">45%</b> of widths were wrong with our old “keep the sharpest” check and <b data-trial="sentinel">16%</b> were wrong with Sentinel. With steady light the gap was smaller, <b data-trial="october_same">32%</b> against <b data-trial="sentinel_same">21%</b>. Real fingers are the next test.</p>
         <a class="btn btn-red rv" href="sentinel.html">Try Sentinel</a>
       </div>
       <a class="snb-shot rv" href="sentinel.html" aria-label="Open Sentinel"><img src="images/media/sentinel-map.jpg" alt="Sentinel’s map of a simulated scan: each capillary loop outlined in red with its measured width and error bar" width="640" height="480" loading="lazy"><span>Simulated scan, mapped by Sentinel</span></a>
@@ -612,7 +612,7 @@
       text: 'Scanned volunteers who gave consent, using the same setup and settings every time.',
       stats: [['Volunteers', '10'], ['Images per finger', '3'], ['Settings', 'Same every scan']] },
     { title: 'Teach it to doubt itself', status: 'done',
-      text: 'Sentinel checks every scan, puts an error bar on every width and tracks change between visits. Tested on 120 simulated scans with exact answers. Real fingers come next.',
+      text: 'Sentinel refuses scans it cannot measure and puts an error bar on every width it reports. Tested on simulated scans with exact answers. Real fingers come next.',
       stats: [['Loops found, simulated', '87%'], ['Width error, simulated', '14%'], ['Error bars that hold', '98%']] },
     { title: 'Work with a clinician', status: 'next', goals: true,
       text: 'Have a doctor review our images and flags to see what we get right and wrong.',

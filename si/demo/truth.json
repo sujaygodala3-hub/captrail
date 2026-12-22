@@ -53,6 +53,9 @@
       }
     ]
   },
+  "demo-soft": {
+    "blur_px": 5.0
+  },
   "demo-blurry": {
     "blur_px": 9.375
   },

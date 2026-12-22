@@ -404,6 +404,7 @@ $('#dl-track').addEventListener('click', () => {
     $('#metrics').innerHTML = cards.map(([t, v, p]) => `<div class="sn-metric"><h3>${t}</h3><b>${v}</b><p>${p}</p></div>`).join('');
     set('test_frames', m.test_frames); set('test_visits', best.visits_total); set('size', `${Math.round(model.size / 1024)} KB`);
     state.sens = pct(best.sensitivity);
+    $('#trackWarn').textContent = `Early experiment, not part of our main claim. On simulated visits it catches only ${state.sens} of the loops that really changed.`;
     $('#burst').hidden = false;
     $('#burstText').innerHTML = `<p>We expected that combining five captures per visit would cancel noise and catch more changes. We built it and tested it on the same unseen visits. One capture caught <b>${pct(one.sensitivity)}</b> of changed loops. Five combined caught <b>${pct(five.sensitivity)}</b>, and the two curves sit on top of each other. The noise that matters comes from the visit itself: new oil, new light, new finger position. More photos cannot remove that.</p><p>So Sentinel does the simple thing and uses the sharpest of the captures. That is just as accurate, and ${best.visits_passing_check} of ${best.visits_total} pairs of visits were usable instead of ${one.visits_passing_check}.</p>`;
     $('#roc').innerHTML = roc([['One capture', one, '#8f8582'], ['Five combined', five, '#B5171F']]);
@@ -455,23 +456,100 @@ function roc(series) {
   } catch (e) { cap.textContent = 'Sentinel could not start in this browser. Try a current version of Chrome, Edge, Safari or Firefox.'; console.error(e); }
 })();
 
+/* ---------- one finger, three tries: October's check against Sentinel, live ---------- */
+const TRIES = [['demo-soft', 'Try 1'], ['demo-glare', 'Try 2'], ['demo-good', 'Try 3']];
+const WRONG = 0.25;                                                        // same rule as si/train/gate_trial.py
+// how many of the widths reported on a demo scan are right, checked against the drawn finger
+function grade(r) {
+  const used = new Set(); let right = 0, wrong = 0;
+  for (const l of r.loops) {
+    if (!(l.widthUm > 0)) continue;
+    const t = trueWidth(l, r);
+    if (t && !used.has(t)) { used.add(t); if (t.width_um == null) continue; Math.abs(l.widthUm - t.width_um) <= WRONG * t.width_um ? right++ : wrong++; } else wrong++;
+  }
+  return { right, wrong, n: right + wrong };
+}
+const tries = (async () => {
+  await demoTruth(); await ready;
+  return Promise.all(TRIES.map(async ([file, name]) => {
+    const fr = await loadImage(demoUrl(file + '.png'));
+    const r = await call({ type: 'analyze', key: 'try-' + file, october: true, data: fr.data.data, width: fr.data.width, height: fr.data.height, umPerPx: state.truth.um_per_px });
+    worker.postMessage({ type: 'forget', keys: ['try-' + file] });
+    return { file, name, fr, r, ...grade(r) };
+  }));
+})();
+tries.then(ts => {
+  const grid = $('#tryGrid');
+  for (const t of ts) {
+    const el = document.createElement('article');
+    el.className = 'sn-try'; el.dataset.file = t.file;
+    el.innerHTML = `<h3>${t.name}</h3><div class="sn-try-img"></div><button class="btn btn-ghost sn-small" type="button">Measure this one</button>
+      <dl hidden><div class="oct"><dt>October’s check</dt><dd></dd></div><div class="sen"><dt>Sentinel</dt><dd></dd></div><div class="res"><dt>Widths you would get</dt><dd></dd></div></dl>`;
+    const cv = t.fr.canvas; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `${t.name}: a simulated scan of the same finger`);
+    el.querySelector('.sn-try-img').append(cv);
+    el.querySelector('button').addEventListener('click', () => reveal(2, t.file));
+    grid.append(el);
+  }
+}).catch(e => { $('#tryGrid').innerHTML = '<p>The three tries could not load.</p>'; console.error(e); });
+
+// level 0 hides the answers, 1 shows only October's choice, 2 shows everything
+async function reveal(level, picked = null) {
+  const ts = await tries, old = ts.reduce((p, t) => (t.r.october > p.r.october ? t : p)), ok = ts.filter(t => t.r.quality.verdict !== 'RETAKE');
+  const mine = ok.length ? ok.reduce((p, t) => (t.r.quality.blurPx < p.r.quality.blurPx ? t : p)) : null;
+  for (const t of ts) {
+    const el = $(`.sn-try[data-file=${t.file}]`), dd = c => el.querySelector(`.${c} dd`), q = t.r.quality;
+    el.classList.toggle('kept', level === 1 ? t === old : level === 2 && t === mine);
+    el.classList.toggle('picked', t.file === picked);
+    el.querySelector('dl').hidden = !level;
+    el.querySelector('.sen').hidden = el.querySelector('.res').hidden = level < 2;
+    dd('oct').innerHTML = `Sharpness ${t.r.october}${t === old ? ' <b class="sn-miss">Keeps this one</b>' : ''}`;
+    dd('sen').innerHTML = q.verdict === 'RETAKE' ? `<b class="sn-miss">Refuses it.</b> ${q.reasons[0] || ''}` : `<b class="sn-ok">Measures it.</b> ${t.r.loops.filter(l => l.widthUm > 0).length} widths, each with an error bar`;
+    dd('res').innerHTML = `<b class="${t.wrong > t.right ? 'sn-miss' : 'sn-ok'}">${t.wrong} of ${t.n}</b> we can check are wrong`;
+  }
+  const out = $('#tryOut'), name = t => t.name;
+  out.hidden = !level;
+  if (level === 1) out.textContent = `Before Sentinel, Captrail kept the scan with the highest sharpness score: ${name(old)}, at ${old.r.october}. Bright glare has crisp edges, so it scores as sharp.`;
+  if (level === 2) {
+    const p = ts.find(t => t.file === picked);
+    out.textContent = (p ? (p === mine ? `Good eye: ${name(p)} is the one to measure. ` : `${name(p)} would have given you ${p.wrong} wrong widths out of ${p.n}, with no warning. `) : '')
+      + `October’s check keeps ${name(old)}, where ${old.wrong} of ${old.n} widths are wrong. Sentinel refuses ${ts.filter(t => !ok.includes(t)).map(name).join(' and ') || 'none'} and measures ${mine ? name(mine) : 'nothing'}${mine ? `, where ${mine.wrong} of ${mine.n} are wrong` : ''}.`;
+  }
+}
+
+/* ---------- the same question on 150 fingers ---------- */
+(async () => {
+  try {
+    const d = await fetch(new URL('model/gate-trial.json', BASE)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const pc = v => `${Math.round(v * 100)}%`, P = d.policies, set = (k, v) => $$(`[data-t="${k}"]`).forEach(e => (e.textContent = v));
+    set('october.wrong', pc(P.october.wrong_share)); set('fingers', d.fingers); set('glare', pc(d.max_glare_frac));
+    const rows = [['first', 'Measure the first try', 'No check at all'], ['october', 'Keep the sharpest', 'Captrail in October'], ['tuned', 'Sharpest, with a cut-off', 'October’s score, tuned as well as we could'], ['sentinel', 'Sentinel', 'Refuses a try it cannot measure']];
+    $('#trialRows').innerHTML = `<table><caption class="sn-vh">Wrong widths by way of choosing a scan</caption><thead><tr><th scope="col">Which scan gets measured</th><th scope="col">Widths that are wrong</th><th scope="col">Correct widths per finger</th><th scope="col">Fingers refused</th></tr></thead><tbody>${rows.map(([k, n, sub]) => {
+      const r = P[k], [lo, hi] = r.wrong_share_ci95;
+      return `<tr class="${k}"><th scope="row">${n}<small>${sub}</small></th><td><div class="tb"><i style="width:${r.wrong_share * 100}%"></i><u style="left:${lo * 100}%;width:${(hi - lo) * 100}%"></u></div><b>${pc(r.wrong_share)}</b><small>${pc(lo)} to ${pc(hi)}</small></td><td data-l="Correct per finger">${r.correct_per_finger.toFixed(1)}</td><td data-l="Refused">${pc(r.refused)}</td></tr>`;
+    }).join('')}</tbody></table>`;
+    const s = P.sentinel, o = P.october, L = d.same_light.policies;
+    $('#trialNote1').innerHTML = `<b>It is not just saying no.</b> Refusing everything would also avoid wrong numbers. Sentinel gave up on ${pc(s.refused)} of fingers and still returned more correct widths than the old check: ${s.correct_per_finger.toFixed(1)} per finger instead of ${o.correct_per_finger.toFixed(1)}. ${pc(s.wrong_share)} of its widths were still wrong.`;
+    $('#trialNote2').innerHTML = `<b>We gave the old check its best case too.</b> With one steady light and no glare, as when eight frames are taken in a row, the gap shrinks: ${pc(L.october.wrong_share)} wrong with the old check, ${pc(L.sentinel.wrong_share)} with Sentinel, on ${d.same_light.fingers} more fingers. We added this check after seeing the main result.`;
+  } catch (e) { $('#trialRows').innerHTML = '<p>The test results could not be loaded.</p>'; console.error(e); }
+})();
+
 /* ---------- guided demo ---------- */
 const TOUR = [
-  ['A blurry scan. Sentinel refuses to measure it and says how to fix it.', async () => { select(tabs[0]); await demoScan('demo-blurry.png'); }, '#result-scan'],
-  ['Glare from the light. Sentinel finds it (blue) and asks for oil.', async () => { await demoScan('demo-glare.png'); await setView('ai'); }, '#result-scan'],
-  ['A good scan. Every loop is mapped, numbered and measured, with an error bar.', async () => { await demoScan('demo-good.png'); await setView('ai'); }, '#result-scan'],
-  ['Now check its work. Green is what we really drew. The table shows each true width.', async () => { await setView('key'); }, '#result-scan'],
-  ['Same finger, two visits, five captures each. We widened two loops. Can Sentinel find them?', async () => { select(tabs[1]); await demoPair(); }, '#result-track'],
+  ['One finger, three tries. You have to measure one of them. Which would you pick?', () => reveal(0), '#tryGrid'],
+  ['Before Sentinel, Captrail kept the highest sharpness score. Look which one that is.', () => reveal(1), '.sn-try.kept'],
+  ['Sentinel refuses two. Try 1 looked fine, but its widths are wrong. It says how to fix each, then measures Try 3.', () => reveal(2), '#tryGrid'],
+  ['Here is that good scan up close. Every loop gets a width and an error bar.', async () => { select(tabs[0]); await demoScan('demo-good.png'); await setView('ai'); }, '#result-scan'],
+  ['Now check its work. Green is what we really drew. The table shows each true width.', () => setView('key'), '#result-scan'],
 ];
 let step = -1;
 async function go(i) {
   step = i;
   const box = $('#tour'), next = $('#tourNext');
-  if (i < 0 || i >= TOUR.length) { box.hidden = true; if (i > 0) $('#card').scrollIntoView(); return; }
+  if (i < 0 || i >= TOUR.length) { box.hidden = true; if (i > 0) $('#trial').scrollIntoView(); return; }
   box.hidden = false; next.disabled = true;
   $('#tourStep').textContent = `${i + 1} of ${TOUR.length}`;
   $('#tourText').textContent = TOUR[i][0];
-  next.textContent = i === TOUR.length - 1 ? 'See the test results' : 'Next';
+  next.textContent = i === TOUR.length - 1 ? 'See it on 150 fingers' : 'Next';
   try { await TOUR[i][1](); const el = $(TOUR[i][2]); if (!el.hidden) scrollTo({ top: el.getBoundingClientRect().top + scrollY - 90 }); }
   catch (e) { say('The demo could not load. Check your connection and try again.'); console.error(e); }
   if (step === i) { next.disabled = false; next.focus({ preventScroll: true }); }

@@ -2,11 +2,12 @@
 
 On-device AI for the Captrail microscope. Built in December 2026 for the Presidential SI Challenge. It runs on Captrail (the microscope, app and core simulator), which the team built in October 2026 for the Congressional App Challenge.
 
-Sentinel does three jobs, all in the browser. No image leaves the device.
+**The one problem it solves:** a bad scan still gives a number, and nothing says the number is wrong. Sentinel refuses scans it cannot measure, says how to fix them, and gives a width with an error bar only when the scan supports one. Everything runs in the browser. No image leaves the device.
 
-1. **Scan Check.** Estimates focus blur and finds LED glare. Returns GOOD, USABLE or RETAKE, with a plain reason and a fix.
-2. **Loop Map.** Labels every pixel as skin, capillary or glare. Each loop gets a number, a width in µm with a 95% error bar, a height and a tortuosity score.
-3. **Change Tracker.** Takes up to five captures per visit and uses the sharpest. It aligns the two visits by phase correlation and matches loops one to one, then re-measures each loop at the same points in both visits. A small network gives the chance that the loop really changed, and a linear model estimates by how much.
+1. **Check.** Estimates focus blur and finds LED glare. Returns GOOD, USABLE or RETAKE, with a plain reason and a fix.
+2. **Measure.** Labels every pixel as skin, capillary or glare. Each loop gets a number, a width in µm with a 95% error bar, a height and a tortuosity score.
+
+There is also an early experiment, the **Change Tracker**. It takes up to five captures per visit and uses the sharpest. It aligns two visits by phase correlation, matches loops one to one and re-measures each loop at the same points in both. A small network gives the chance that the loop really changed, and a linear model estimates by how much. It misses close to half of real changes, so it is not part of the main claim.
 
 Live page: https://captrail-app.vercel.app/sentinel.html
 
@@ -27,6 +28,38 @@ Training: 360 frames, 60 for choosing thresholds, and 160 pairs of visits with f
 Within a simulated visit, the captures share skin, texture, lighting, contrast and oil. They differ in focus, a few pixels of movement, sensor noise and JPEG. So combining captures can only remove capture noise, never the differences between visits, which is also the limit on a real finger.
 
 **Loop size matters.** Version 1.0 was trained on frames drawn at 0.65 to 1.25 µm per pixel, where loops are large. Tested at 2.5 µm per pixel it missed about half of them. The loops our rig records are about 8 px wide and 99 px apart (`sims/datasets/captrail-v3`), so version 1.1 trains from 0.75 to 2.2. `train/scale_sweep.py` repeats that test.
+
+## Does it keep wrong numbers out? Head to head with the old check
+
+Before Sentinel, the Microscope page scored sharpness (variance of the Laplacian, `sharpness()` in `capture-core.js`) and kept the highest score. `train/gate_trial.py` compares four ways of choosing which of five tries to measure. All four use Sentinel's own measuring code, so only the choice differs. A width is wrong if it is more than 25% off or sits where there is no loop. The protocol, with every change made after it was written, is at the top of the script.
+
+<!-- trial-results -->
+150 simulated fingers, 5 tries each:
+
+| Which scan gets measured | Reported widths that are wrong | Correct widths per finger | Fingers refused |
+| --- | --- | --- | --- |
+| Measure the first try | 47% (40 to 53%) | 2.6 | 0% |
+| Keep the sharpest (Captrail in October) | 45% (39 to 52%) | 3.0 | 0% |
+| Keep the sharpest, with the best cut-off we could find | 43% (36 to 49%) | 2.6 | 19% |
+| **Sentinel** | 16% (12 to 19%) | 4.1 | 7% |
+
+Same light, no glare, 60 other fingers (added after seeing the result above):
+
+| Which scan gets measured | Reported widths that are wrong | Correct widths per finger | Fingers refused |
+| --- | --- | --- | --- |
+| Measure the first try | 47% (38 to 57%) | 2.9 | 0% |
+| Keep the sharpest (Captrail in October) | 32% (24 to 41%) | 3.7 | 0% |
+| Keep the sharpest, with the best cut-off we could find | 41% (26 to 57%) | 1.3 | 60% |
+| **Sentinel** | 21% (16 to 27%) | 4.3 | 8% |
+
+Wrong share, October minus Sentinel, on the same fingers: 30 points (24 to 36) in the main run and 11 points (4 to 17) in steady light.
+
+Ranges are 95% intervals from resampling whole fingers. The worst glare in any try covered 13% of the frame.
+<!-- /trial-results -->
+
+Read these with care. The simulator is the one Sentinel was trained on (with other random fingers), so the test favors Sentinel. It is mostly a test of focus and says little about heavy glare. The live "Best of 8" also merges its frames after ranking them, which this test does not copy. None of it is evidence about real fingers.
+
+The three tries on the page were picked by hand to show the problem. They are not part of this test.
 
 ## Results on the held-out simulated test set
 
@@ -78,6 +111,7 @@ The loops our rig records are about as large in pixels as the 1.75 row. If yours
 | `sentinel-ui.js`, `sentinel.css`, `../sentinel.html` | The page |
 | `model/sentinel-v1.json` | All trained weights and thresholds (~35 KB) |
 | `model/metrics.json` | Test-set results |
+| `model/gate-trial.json` | Head-to-head results against the October check |
 | `../sw.js` | Saves the page and model so it works offline after one visit |
 | `demo/` | Simulated demo scans, the drawn capillaries (`demo-truth.png`) and `truth.json`, the answers they were made with |
 | `train/` | Simulator wrapper, data generator, Python mirror of the features, training and evaluation |
@@ -93,6 +127,8 @@ python si/train/train.py heads  DATA   OUT
 python si/train/train.py change BURSTS OUT
 python si/train/train.py eval   DATA   OUT    # writes OUT/sentinel-v1.json and OUT/metrics.json
 python si/train/publish.py OUT                # copies them in and updates every published number
+python si/train/gate_trial.py TRIAL           # Sentinel against October's check, about 12 minutes on 4 cores
+python si/train/publish.py --trial TRIAL/gate-trial.json
 python si/train/make_demos.py si/demo
 python si/train/scale_sweep.py SWEEP          # how it holds up as loops get smaller
 python si/train/make_parity_fixture.py        # JS vs Python feature check for npm test

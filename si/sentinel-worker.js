@@ -23,6 +23,7 @@ self.onmessage = async ({ data: m }) => {
       r.fx = null;                                   // the pixel features are large and not needed again
       cache.set(m.key, r);
       const s = summary(m.key, r);
+      if (m.october) s.october = S.octoberSharpness(m.data, m.width, m.height);   // for the side-by-side only
       self.postMessage({ type: 'analyzed', id: m.id, result: s });
     } else if (m.type === 'compare') {
       // a and b are lists of keys: one capture, or a burst from the same visit

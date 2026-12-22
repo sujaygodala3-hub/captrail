@@ -549,3 +549,17 @@ export function compare(model, visitA, visitB, opts = {}) {
   const gained = B.loops.filter(b => !usedB.has(b) && inside(b.apex[0] - reg.dx, b.apex[1] - reg.dy));
   return { reg, matches, lost, gained, shared, frames: [As.length, Bs.length], flagged: matches.filter(m => m.flag).length };
 }
+
+/* ---------- the check Captrail had before Sentinel ----------
+   Same formula as sharpness() in capture-core.js (October 2026): variance of the Laplacian on a 320 px grey copy.
+   Kept here only so the page and si/train/gate_trial.py can show what Sentinel changes. Sentinel never uses it. */
+export function octoberSharpness(rgba, W, H) {
+  const { w, h, R, G, B } = prepare(rgba, W, H), g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = 255 * (0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i]);
+  let sum = 0, sum2 = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i];
+    sum += l; sum2 += l * l; n++;
+  }
+  return Math.round(sum2 / n - (sum / n) ** 2);
+}

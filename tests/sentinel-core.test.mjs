@@ -144,4 +144,9 @@ test('the head-to-head results say they are simulated and add up', () => {
     assert.ok(Math.abs((p.off_by_more_than_25pct + p.not_a_loop) / p.widths - p.wrong_share) < 1e-9);
     assert.ok(p.wrong_share_ci95[0] <= p.wrong_share && p.wrong_share <= p.wrong_share_ci95[1]);
   }
+  // the split of Sentinel into ranking and refusing, and the constant-answer baseline, have to be published with it
+  assert.equal(d.policies.rank_only.refused, 0);
+  assert.equal(d.policies.refuse_only.refused, d.policies.sentinel.refused);
+  assert.equal(d.per_try.passed.tries + d.per_try.refused.tries, d.fingers * d.tries);
+  assert.ok(d.constant_answer.constant_within_25pct > 0 && d.max_sharpness > 0);
 });

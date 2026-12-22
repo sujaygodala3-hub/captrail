@@ -193,7 +193,7 @@ export function quality(model, fx, maps, loopsFound) {
   const q = model.quality;
   const reasons = [];
   if (glareFrac > q.max_glare_frac) reasons.push(`LED glare covers ${(glareFrac * 100).toFixed(0)}% of the frame. Add a fresh drop of oil or tilt the light.`);
-  if (blurPx > q.max_blur_px) reasons.push('Out of focus. Turn the focus ring slowly and use Best of 8.');
+  if (blurPx > q.max_blur_px) reasons.push('Out of focus. Turn the focus ring slowly until the loops look crisp, then scan again.');
   if (loopsFound === 0) reasons.push('No capillary loops found. Check the oil, the finger position and the focus.');
   const verdict = reasons.length ? 'RETAKE' : blurPx > q.warn_blur_px ? 'USABLE' : 'GOOD';
   return { verdict, reasons, blurPx, glareFrac, vesselFrac: g[4], confidence: g[6], global: g };

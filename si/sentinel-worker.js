@@ -16,7 +16,9 @@ function summary(key, r) {
 self.onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') {
-      model = await (await fetch(m.url)).json();
+      const res = await fetch(m.url);
+      if (!res.ok) throw new Error('The model file could not be loaded.');
+      model = await res.json();
       self.postMessage({ type: 'ready', version: model.version });
     } else if (m.type === 'analyze') {
       const r = S.analyze(model, m.data, m.width, m.height, m.umPerPx);
@@ -29,7 +31,7 @@ self.onmessage = async ({ data: m }) => {
       // a and b are lists of keys: one capture, or a burst from the same visit
       const A = m.a.map(k => cache.get(k)), B = m.b.map(k => cache.get(k)), all = [...A, ...B];
       if (all.some(r => !r)) throw new Error('Both visits need to be analyzed first.');
-      if (all.some(r => r.img.w !== A[0].img.w || r.img.h !== A[0].img.h)) throw new Error('All captures must have the same size. Use the same microscope settings for both visits.');
+      if (all.some(r => r.img.w !== A[0].img.w || r.img.h !== A[0].img.h || r.img.k !== A[0].img.k)) throw new Error('All captures must have the same size. Use the same microscope settings for both visits.');
       const c = S.compare(model, A, B);
       self.postMessage({
         type: 'compared', id: m.id, result: {

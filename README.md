@@ -19,9 +19,9 @@
 
 <p align="center"><a href="https://captrail-app.vercel.app/sentinel.html"><img src="docs/screenshots/sentinel.jpg" alt="The Sentinel page: three simulated tries at one finger. The old sharpness check keeps the glare scan. Sentinel refuses two and measures the third" width="900"></a></p>
 
-**The problem: a bad capillary scan does not look like an error, it looks like an answer.** A blurry photo still gives a width, and nothing says the width is wrong. [Sentinel](https://captrail-app.vercel.app/sentinel.html) is on-device AI that refuses a scan it cannot measure, says how to fix it while the finger is still in the cradle, and puts a 95% error bar on every width it does report.
+**The problem: a bad capillary scan does not look like an error, it looks like an answer.** A blurry photo still gives a width, and the width does not tell you it is wrong. [Sentinel](https://captrail-app.vercel.app/sentinel.html) is on-device AI that picks the clearest scan, refuses a scan it cannot measure, says how to fix it while the finger is still in the cradle, and puts a 95% error bar on every width it does report.
 
-**What it adds.** Before Sentinel, Captrail scored sharpness and kept the highest score. Both checks saw the same 150 simulated fingers, five tries each. A width is wrong if it is more than 25% off, or measured where there is no loop:
+**What it adds.** Before Sentinel, Captrail scored sharpness and kept the highest score. Both checks saw the same 150 simulated fingers, five tries each. A width is wrong if it is more than 25% off, or not matched to a loop of its own (an extra piece of a loop, or a mark in the skin):
 
 <!-- trial-results -->
 | Which scan gets measured | Reported widths that are wrong | Correct widths per finger | Fingers refused |
@@ -31,7 +31,7 @@
 | Keep the sharpest, with the best cut-off we could find | 43% (36 to 49%) | 2.6 | 19% |
 | **Sentinel** | 16% (12 to 19%) | 4.1 | 7% |
 
-With one steady light and no glare, the easiest case for the old check, the gap is smaller: 32% wrong against 21% with Sentinel, on 60 other fingers.
+With one steady light and no glare, the gap is smaller: 32% wrong against 21% with Sentinel, on 60 other fingers. Most of the gain comes from judging blur better, not from refusing: always taking Sentinel's clearest try, with no refusals, gives 16%.
 <!-- /trial-results -->
 
 Every part of Sentinel, tested on its own:
@@ -57,7 +57,7 @@ The last two rows are the Change Tracker, an early experiment that still misses 
 
 1. **Rest a finger** in the 3D-printed cradle. It clicks onto pegs on the base board, so the finger lands in the same spot every time.
 2. **Add one drop of mineral oil** to the nailfold to cut glare.
-3. **Open the [Microscope page](https://captrail-app.vercel.app/scan.html).** The USB microscope shows up as a camera in the browser. Best of 8 keeps the sharpest frame.
+3. **Open the [Microscope page](https://captrail-app.vercel.app/scan.html).** The USB microscope shows up as a camera in the browser. Best of 8 takes eight frames, lines them up to the sharpest and merges them.
 4. **Calibrate once** with the card at nail zoom. Every measurement is then in micrometers.
 5. **Measure and flag.** Click across a loop for its width, run the trained loop-shape model, or ask for an AI review. A clinician makes every call.
 

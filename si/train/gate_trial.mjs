@@ -15,7 +15,7 @@ for (const name of names) {
   for (let i = 0; i < n; i++) { rgba[4 * i] = rgb[3 * i]; rgba[4 * i + 1] = rgb[3 * i + 1]; rgba[4 * i + 2] = rgb[3 * i + 2]; rgba[4 * i + 3] = 255; }
   const r = S.analyze(model, rgba, meta.W, meta.H, 1.0);
   fs.writeSync(out, JSON.stringify({
-    name, truth: meta.loops, sigma_px: meta.sigma_px, glare_frac: meta.glare_frac, sharpness: S.octoberSharpness(rgba, meta.W, meta.H),
+    name, truth: meta.loops, sigma_px: meta.sigma_px, glare_frac: meta.glare_frac, px_um: meta.px_um, sharpness: S.octoberSharpness(rgba, meta.W, meta.H),
     quality: { verdict: r.quality.verdict, blurPx: r.quality.blurPx, glareFrac: r.quality.glareFrac },
     loops: r.loops.map(l => ({ apex: l.apex, widthUm: l.widthUm })),
   }) + '\n');

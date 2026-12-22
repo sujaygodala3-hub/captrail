@@ -2,7 +2,7 @@
   "data": "simulated fingers, not used in training or in the main test set",
   "fingers": 150,
   "tries": 5,
-  "wrong_means": "off by more than 25%, or not a loop",
+  "wrong_means": "off by more than 25%, or not matched to a loop of its own (not_a_loop: an extra piece of a loop, or a mark in the skin)",
   "tuned_cutoff": 19.0,
   "policies": {
     "first": {
@@ -68,6 +68,48 @@
         0.25333333333333335
       ]
     },
+    "refuse_only": {
+      "widths": 737,
+      "correct": 546,
+      "off_by_more_than_25pct": 100,
+      "not_a_loop": 91,
+      "wrong_share": 0.2591587516960651,
+      "correct_per_finger": 3.64,
+      "refused": 0.06666666666666667,
+      "wrong_share_ci95": [
+        0.20880199093050286,
+        0.3110243679651128
+      ],
+      "correct_per_finger_ci95": [
+        3.259833333333333,
+        4.02
+      ],
+      "refused_ci95": [
+        0.02666666666666667,
+        0.11333333333333333
+      ]
+    },
+    "rank_only": {
+      "widths": 783,
+      "correct": 655,
+      "off_by_more_than_25pct": 47,
+      "not_a_loop": 81,
+      "wrong_share": 0.16347381864623245,
+      "correct_per_finger": 4.366666666666666,
+      "refused": 0.0,
+      "wrong_share_ci95": [
+        0.13161461023329105,
+        0.19695441028406746
+      ],
+      "correct_per_finger_ci95": [
+        4.046666666666667,
+        4.693333333333333
+      ],
+      "refused_ci95": [
+        0.0,
+        0.0
+      ]
+    },
     "sentinel": {
       "widths": 734,
       "correct": 620,
@@ -97,6 +139,27 @@
       0.3611967375783582
     ]
   },
+  "per_try": {
+    "passed": {
+      "tries": 401,
+      "widths": 2115,
+      "wrong_share": 0.31394799054373523
+    },
+    "refused": {
+      "tries": 349,
+      "widths": 1618,
+      "wrong_share": 0.7175525339925835
+    }
+  },
+  "constant_answer": {
+    "width_um": 8.8,
+    "loops": 660,
+    "constant_within_25pct": 0.8727272727272727,
+    "sentinel_within_25pct": 0.9393939393939394,
+    "constant_median_err": 0.15100642903508713,
+    "sentinel_median_err": 0.11716029082282714
+  },
+  "max_sharpness": 51,
   "max_glare_frac": 0.12672526041666668,
   "same_light": {
     "note": "added after the main result: tries differ only in focus, small movement and noise",
@@ -163,6 +226,48 @@
         "refused_ci95": [
           0.4829166666666667,
           0.7166666666666667
+        ]
+      },
+      "refuse_only": {
+        "widths": 327,
+        "correct": 220,
+        "off_by_more_than_25pct": 69,
+        "not_a_loop": 38,
+        "wrong_share": 0.327217125382263,
+        "correct_per_finger": 3.6666666666666665,
+        "refused": 0.08333333333333333,
+        "wrong_share_ci95": [
+          0.25,
+          0.4089481090084139
+        ],
+        "correct_per_finger_ci95": [
+          3.0833333333333335,
+          4.266666666666667
+        ],
+        "refused_ci95": [
+          0.016666666666666666,
+          0.1504166666666644
+        ]
+      },
+      "rank_only": {
+        "widths": 359,
+        "correct": 270,
+        "off_by_more_than_25pct": 33,
+        "not_a_loop": 56,
+        "wrong_share": 0.2479108635097493,
+        "correct_per_finger": 4.5,
+        "refused": 0.0,
+        "wrong_share_ci95": [
+          0.18712973085532822,
+          0.3119821403838163
+        ],
+        "correct_per_finger_ci95": [
+          4.0,
+          4.966666666666667
+        ],
+        "refused_ci95": [
+          0.0,
+          0.0
         ]
       },
       "sentinel": {

@@ -276,7 +276,7 @@ def evaluate(data, out):
     # focus estimate
     tb, pb = np.array([r["sigma_px"] for r in nb]), np.array([r["quality"]["blurPx"] for r in nb])
     focus = dict(median_abs_rel_err=float(np.median(np.abs(pb - tb) / tb)), spearman=float(np.corrcoef(np.argsort(np.argsort(tb)), np.argsort(np.argsort(pb)))[0, 1]))
-    # quality gate vs truth-defined usability (blur within the limit and glare small)
+    # quality gate vs truth-defined usability (true blur within the limit, and not a blank frame; heavy glare is not scored)
     def usable(r):
         return r["sigma_px"] <= qmax and not r["blank"]
     gate_pass = np.array([r["quality"]["verdict"] != "RETAKE" for r in recs]); truth_ok = np.array([usable(r) for r in recs])

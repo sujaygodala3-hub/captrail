@@ -1,4 +1,4 @@
-"""Does Sentinel's Scan Check keep wrong numbers away from a clinician? A head-to-head on simulated fingers.
+"""Does Sentinel keep wrong numbers away from a clinician? A head-to-head on simulated fingers.
 
   python si/train/gate_trial.py OUT_DIR [--fingers 150] [--tune 50] [--same 60] [--workers 4]
 
@@ -11,18 +11,25 @@ Protocol, written before the full run:
       october    what Captrail did before Sentinel: keep the try with the highest sharpness score. It never refuses
       tuned      the same score with the best cut-off we could find for it on separate tuning fingers
       sentinel   keep the try with the least estimated blur among those that pass Scan Check, refuse if none pass
-  * Wrong number (primary outcome): a width that is off by more than 25%, or a width reported where there is no loop.
-    25% is about the smallest change the Change Tracker is asked to find. Loops with no single true width are left out.
+  * Wrong number (primary outcome): a width that is off by more than 25%, or a width not matched to a loop of its own
+    (an extra piece of a loop, or a mark in the skin; "not_a_loop" in the output). 25% is about the smallest change the
+    Change Tracker is asked to find. Loops with no single true width are left out.
   * Also reported: fingers refused, and correct widths per finger, because refusing everything would score perfectly.
-  * One change after an 8-finger smoke test, before any full run: "october" first refused scores of 300 or less, the app's
-    "too blurry" note. No simulated frame reached 300 and the app lets you measure anyway, so refusing everything would have
-    been an unfair opponent. "october" now never refuses, as in the app.
+  * One change after an 8-finger smoke test, before any full run: "october" first refused scores of 300 or less, where the
+    live Best of 8 shows "Too blurry to zoom, retake". No simulated frame reached 300, good ones included, so the note could
+    not tell them apart, and the app lets you measure anyway. "october" now never refuses.
   * One planned outcome could not be computed: how often each check picks a try with glare over 15% of the frame. The worst
-    try had 13%. So the main run is mostly a test of focus, and says little about heavy glare.
+    try had 13%, under the 15% limit, so glare never caused a refusal. This is a test of focus and says nothing about heavy glare.
   * Added after seeing the main result, as a fairness check: "same_light". The main tries differ in light and oil, which also
     moves the old sharpness score. Here all five tries share one light and one drop of oil, have no glare, and differ only
-    in focus, a few pixels of movement and noise, like frames taken seconds apart. That is the easiest case for the old score,
-    and the closest to the live "Best of 8". (Its first run had a bug: all five tries shared one focus. Fixed and rerun.)
+    in focus, a few pixels of movement and noise. Focus still ranges from sharp to very blurred. The tuned cut-off is carried
+    over from the main run, so it is not the best one here. The live "Best of 8" also merges its eight frames, which no run
+    copies. (Its first run had a bug: all five tries shared one focus. Fixed and rerun.)
+  * Added after a review of the published result, on the same saved tries, to show where the gain comes from:
+      refuse_only  the first try that passes Scan Check, refuse if none pass
+      rank_only    the try with the least estimated blur, never refuse
+    plus the wrong share one try at a time (tries that pass against tries that are refused), and a "same answer every time"
+    baseline: one constant width, chosen on the tuning fingers, against the measured widths on the loops Sentinel matched.
   * Intervals come from resampling whole fingers. Seeds are not shared with any training, validation or test set.
 Simulated scans only. This says nothing yet about real fingers."""
 from __future__ import annotations
@@ -45,6 +52,7 @@ from train import match  # noqa: E402
 
 SEED = dict(gate_tune=700_000, gate_test=800_000, gate_same=900_000)
 TRIES, WRONG = 5, 0.25
+POLICIES = ("first", "october", "tuned", "refuse_only", "rank_only", "sentinel")
 
 
 def finger(args):
@@ -77,9 +85,13 @@ def widths(rec):
 def choose(policy, tries, cutoff=None):
     if policy == "first":
         return tries[0]
-    if policy == "sentinel":
+    if policy == "rank_only":
+        return min(tries, key=lambda r: r["quality"]["blurPx"])
+    if policy in ("sentinel", "refuse_only"):
         ok = [r for r in tries if r["quality"]["verdict"] != "RETAKE"]
-        return min(ok, key=lambda r: r["quality"]["blurPx"]) if ok else None
+        if not ok:
+            return None
+        return ok[0] if policy == "refuse_only" else min(ok, key=lambda r: r["quality"]["blurPx"])
     best = max(tries, key=lambda r: r["sharpness"])
     return best if policy == "october" or best["sharpness"] > cutoff else None
 
@@ -110,6 +122,32 @@ def gap(fingers):
     return dict(wrong_share=float(share(O) - share(S)), ci95=[float(x) for x in np.percentile(d, [2.5, 97.5])])
 
 
+def per_try(fingers):
+    """Wrong share of the widths on every single try, split by Scan Check's verdict."""
+    out = {}
+    for name, want in (("passed", False), ("refused", True)):
+        W = np.array([widths(r) for f in fingers for r in f if (r["quality"]["verdict"] == "RETAKE") == want])
+        out[name] = dict(tries=len(W), widths=int(W.sum()), wrong_share=float(W[:, 1:].sum() / W.sum()))
+    return out
+
+
+def matched_um(fingers):
+    """(measured, true) width in micrometers for every matched loop with a defined width, on the scans Sentinel picks."""
+    picked = [c for c in (choose("sentinel", f) for f in fingers) if c]
+    return np.array([(l["widthUm"] * c["px_um"], 2 * t["limb"] * c["px_um"]) for c in picked for l, t in match(c) if t["limb"] is not None and l["widthUm"] is not None])
+
+
+def constant(tune, test):
+    """How well would one fixed answer do? The constant is chosen on the tuning fingers."""
+    truth = matched_um(tune)[:, 1]
+    grid = np.arange(4, 20, 0.1)
+    c = float(grid[np.argmax([(np.abs(g - truth) <= WRONG * truth).mean() for g in grid])])
+    M = matched_um(test)
+    e = lambda guess: np.abs(guess - M[:, 1]) / M[:, 1]
+    return dict(width_um=round(c, 1), loops=len(M), constant_within_25pct=float((e(c) <= WRONG).mean()), sentinel_within_25pct=float((e(M[:, 0]) <= WRONG).mean()),
+                constant_median_err=float(np.median(e(c))), sentinel_median_err=float(np.median(e(M[:, 0]))))
+
+
 def load(out, split, workers):
     parts = [out / f"{split}.{i}.jsonl" for i in range(workers)]
     ps = [subprocess.Popen(["node", str(HERE / "gate_trial.mjs"), str(HERE.parent / "model/sentinel-v1.json"), str(out / split), str(p), f"{i}/{workers}"]) for i, p in enumerate(parts)]
@@ -138,11 +176,13 @@ if __name__ == "__main__":
     cuts = sorted({0, *(r["sharpness"] for f in tune for r in f)})
     net = [(lambda T: T[:, 0].sum() - T[:, 1:3].sum())(table(tune, "tuned", c)) for c in cuts]
     cutoff = cuts[int(np.argmax(net))]
-    res = dict(data="simulated fingers, not used in training or in the main test set", fingers=len(test), tries=TRIES, wrong_means="off by more than 25%, or not a loop",
-               tuned_cutoff=float(cutoff), policies={p: summary(table(test, p, cutoff)) for p in ("first", "october", "tuned", "sentinel")})
+    res = dict(data="simulated fingers, not used in training or in the main test set", fingers=len(test), tries=TRIES, wrong_means="off by more than 25%, or not matched to a loop of its own (not_a_loop: an extra piece of a loop, or a mark in the skin)",
+               tuned_cutoff=float(cutoff), policies={p: summary(table(test, p, cutoff)) for p in POLICIES})
     res["october_minus_sentinel"] = gap(test)
+    res["per_try"], res["constant_answer"] = per_try(test), constant(tune, test)
+    res["max_sharpness"] = max(r["sharpness"] for f in test + same for r in f)
     res["max_glare_frac"] = max(r["glare_frac"] for f in test for r in f)
     res["same_light"] = dict(note="added after the main result: tries differ only in focus, small movement and noise", fingers=len(same),
-                             policies={p: summary(table(same, p, cutoff)) for p in ("first", "october", "tuned", "sentinel")}, october_minus_sentinel=gap(same))
+                             policies={p: summary(table(same, p, cutoff)) for p in POLICIES}, october_minus_sentinel=gap(same))
     (out / "gate-trial.json").write_text(json.dumps(res, indent=2))
     print(json.dumps(res, indent=2))

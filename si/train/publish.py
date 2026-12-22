@@ -24,17 +24,22 @@ def trial(src):
     d = json.loads(Path(src).read_text())
     (ROOT / "si/model/gate-trial.json").write_text(json.dumps(d, indent=2) + "\n")
     names = dict(first="Measure the first try", october="Keep the sharpest (Captrail in October)", tuned="Keep the sharpest, with the best cut-off we could find", sentinel="**Sentinel**")
+    parts = dict(refuse_only="Sentinel, first try it accepts", rank_only="Sentinel, clearest try, never refuses")
     pc = lambda v: f"{100 * v:.0f}%"
 
-    def rows(P):
+    def rows(P, names=names):
         return "\n".join(f"| {n} | {pc(P[k]['wrong_share'])} ({pc(P[k]['wrong_share_ci95'][0])[:-1]} to {pc(P[k]['wrong_share_ci95'][1])}) | {P[k]['correct_per_finger']:.1f} | {pc(P[k]['refused'])} |" for k, n in names.items())
     head = "| Which scan gets measured | Reported widths that are wrong | Correct widths per finger | Fingers refused |\n| --- | --- | --- | --- |\n"
-    L = d["same_light"]["policies"]
-    fill("README.md", "trial-results", head + rows(d["policies"]) + f"\n\nWith one steady light and no glare, the easiest case for the old check, the gap is smaller: {pc(L['october']['wrong_share'])} wrong against {pc(L['sentinel']['wrong_share'])} with Sentinel, on {d['same_light']['fingers']} other fingers.")
-    fill("si/README.md", "trial-results", f"{d['fingers']} simulated fingers, {d['tries']} tries each:\n\n" + head + rows(d["policies"])
-         + f"\n\nSame light, no glare, {d['same_light']['fingers']} other fingers (added after seeing the result above):\n\n" + head + rows(d["same_light"]["policies"])
+    L, T, C = d["same_light"]["policies"], d["per_try"], d["constant_answer"]
+    fill("README.md", "trial-results", head + rows(d["policies"]) + f"\n\nWith one steady light and no glare, the gap is smaller: {pc(L['october']['wrong_share'])} wrong against {pc(L['sentinel']['wrong_share'])} with Sentinel, on {d['same_light']['fingers']} other fingers. Most of the gain comes from judging blur better, not from refusing: always taking Sentinel's clearest try, with no refusals, gives {pc(d['policies']['rank_only']['wrong_share'])}.")
+    fill("si/README.md", "trial-results", f"{d['fingers']} simulated fingers, {d['tries']} tries each:\n\n" + head + rows(d["policies"], {**names, **parts})
+         + f"\n\nSame light, no glare, {d['same_light']['fingers']} other fingers (added after seeing the result above):\n\n" + head + rows(d["same_light"]["policies"], {**names, **parts})
+         + "\n\nThe cut-off was tuned on fingers with changing light and carried over, so it is not the best one for steady light."
          + "\n\nWrong share, October minus Sentinel, on the same fingers: " + " and ".join(f"{100 * g['wrong_share']:.0f} points ({100 * g['ci95'][0]:.0f} to {100 * g['ci95'][1]:.0f}) {w}" for g, w in ((d["october_minus_sentinel"], "in the main run"), (d["same_light"]["october_minus_sentinel"], "in steady light"))) + "."
-         + f"\n\nRanges are 95% intervals from resampling whole fingers. The worst glare in any try covered {pc(d['max_glare_frac'])} of the frame.")
+         + f"\n\nRanges are 95% intervals from resampling whole fingers. The worst glare in any try covered {pc(d['max_glare_frac'])} of the frame, under the 15% limit, so no try was refused for glare."
+         + f"\n\n**Where the gain comes from.** The last two rows split Sentinel in two and were added after a review of the result. Most of the gain is from ranking tries by estimated blur. Refusing matters most when there is only one scan: {pc(T['refused']['wrong_share'])} of widths on the {T['refused']['tries']} tries it refuses are wrong, against {pc(T['passed']['wrong_share'])} on the {T['passed']['tries']} it passes."
+         + f"\n\n**Would a guess do as well?** Simulated loops vary little in width. Always answering {C['width_um']} µm would be within 25% for {pc(C['constant_within_25pct'])} of the {C['loops']} loops matched on the scans Sentinel picks, with a median error of {pc(C['constant_median_err'])}. Its measured widths are within 25% for {pc(C['sentinel_within_25pct'])}, with a median error of {pc(C['sentinel_median_err'])}."
+         + f"\n\n**The live Best of 8** also shows \"Too blurry to zoom, retake\" at scores of 300 or less. Every simulated try scored {d['max_sharpness']:.0f} or less, good ones included, so that note could not tell them apart, and the app still lets you measure. That is why the old check never refuses here.")
     f = ROOT / "index.html"
     s = f.read_text()
     for tag, v in (("october", d["policies"]["october"]), ("sentinel", d["policies"]["sentinel"]),

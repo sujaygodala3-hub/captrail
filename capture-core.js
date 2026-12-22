@@ -1095,7 +1095,7 @@
       case 'calibrate':
         if (!sel) return say('Capture the calibration card first, then say calibrate.');
         $('btnCal').click(); $('calStatus').closest('.panel').scrollIntoView({ block: 'center', behavior: 'smooth' });
-        return say('Calibration on. Click the outer edges of two long lines two millimeters apart, then enter 2000.');
+        return say('Calibration on. Click two neighboring long lines, 10 small ticks apart. That is one millimeter, so enter 1000.');
       case 'detect': return detectByVoice();
       case 'analyze':
         if ($('btnAnalyze').disabled) return say(analyzing ? 'Already analyzing.' : 'Capture or select an image first.');

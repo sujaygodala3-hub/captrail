@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sentinel: check real scans on this computer</title>
+<style>
+:root{--red:#A5141C;--ink:#17110F;--muted:#6B5F5C;--line:#E4DAD6}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#FBF8F6;color:var(--ink);font:17px/1.55 system-ui,sans-serif}
+main{max-width:940px;margin:0 auto;padding:48px 24px 80px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.1;letter-spacing:-.02em;margin:0 0 12px}h2{font-size:24px;margin:44px 0 8px}
+p{margin:0 0 14px;max-width:68ch}
+.btn{display:inline-block;border:1px solid var(--red);background:var(--red);color:#fff;border-radius:999px;padding:11px 22px;font-family:inherit;font-weight:600;font-size:16px;line-height:1.3;cursor:pointer;margin:4px 8px 4px 0}
+.btn.line{background:none;color:var(--red)}.btn:disabled{opacity:.5;cursor:default}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}.pick:focus-within,.btn:focus-visible{outline:3px solid #3D8BFD;outline-offset:2px}
+#status,#progress{font-weight:600;margin:16px 0 0}#status:empty,#progress:empty{display:none}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:18px 0}
+#grid label{position:relative;display:block;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;cursor:pointer}
+#grid canvas{display:block;width:100%;height:auto}#grid input{position:absolute;top:8px;left:8px;width:22px;height:22px;accent-color:var(--red)}
+#grid span{display:block;padding:6px 8px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}#grid small{display:block;font-size:11px}#resultTitle:focus{outline:none}
+#grid label:has(:checked) canvas{opacity:.25}
+.big{display:flex;gap:48px;flex-wrap:wrap;margin:16px 0}.big b{display:block;font-size:40px;line-height:1.1;color:var(--red)}
+pre{white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;font:14px/1.55 ui-monospace,monospace}
+</style>
+</head>
+<body>
+<main>
+  <h1>How many real scans does Sentinel accept?</h1>
+  <p>Choose a folder of finger scans. Sentinel checks each one on this computer. This page blocks its own network connections, so you can turn off Wi-Fi first. Your browser may say “upload”, but nothing is sent.</p>
+  <p>Use only scans whose consent forms allow software testing. Unzip any downloads. If you can, keep one folder per finger.</p>
+  <label class="btn pick">Choose a folder<input type="file" id="folder" webkitdirectory multiple></label>
+  <label class="btn line pick">Choose files<input type="file" id="files" accept="image/*" multiple></label>
+  <p id="status" role="status"></p>
+  <p id="progress"></p>
+
+  <section id="pick" hidden>
+    <h2>Before you see any answers</h2>
+    <p>Tick only pictures that are not a finger scan, such as the calibration card. Do not tick blurry scans. The list locks when you start, and the summary says how many you left out. Quote your first full run. If you choose scans again after seeing answers, the summary says so.</p>
+    <button class="btn" id="run" type="button">Run Sentinel</button>
+    <div id="grid"></div>
+  </section>
+
+  <section id="results" hidden>
+    <h2 id="resultTitle" tabindex="-1">Result</h2>
+    <div class="big"><div><b id="accepted"></b>accepted</div><div><b id="refused"></b>refused</div></div>
+    <pre id="summary"></pre>
+    <button class="btn" id="saveSummary" type="button">Save summary (no file names)</button>
+    <button class="btn line" id="saveDetail" type="button">Save private file list</button>
+    <p>The private list contains your file and folder names, which may identify people. Keep it on this computer.</p>
+  </section>
+</main>
+<script type="module">
+// Built by si/pilot/build.mjs. Edit si/pilot/, not this file.
+const S = (() => {
+/* Captrail Sentinel core: the in-browser AI for scan quality, loop mapping and change tracking.
+   Pure JavaScript, no dependencies, runs the same in the browser and in Node (tests).
+   Every image is processed on this device; nothing is uploaded.
+
+   Pipeline
+     1. prepare()      box-average the frame to a ~320 px wide working image
+     2. features()     18 hand-designed filters per pixel (flat-field, Hessian ridges, DoG, redness, glare)
+     3. classify()     a small neural network (MLP) labels each pixel: skin, capillary or glare
+     4. quality()      a second network estimates focus blur from global statistics -> PASS / RETAKE
+     5. loops()        connected capillaries -> skeleton -> height, apex, tortuosity
+     6. widths         full-resolution intensity profiles across each limb (FWHM), blur-corrected with a
+                       calibration fitted on physics simulations, with error bars
+     7. compare()      phase correlation aligns two visits, loops are matched and re-measured at the same
+                       points, and a small change network gives each loop a probability of real change
+
+   The feature code here is mirrored exactly by si/train/features.py; tests/sentinel-core.test.mjs
+   checks that both give the same numbers. */
+
+const WORK_W = 320;
+
+/* ---------- 1. working image ---------- */
+function prepare(rgba, W, H) {
+  const k = Math.max(1, Math.round(W / WORK_W));
+  const w = Math.floor(W / k), h = Math.floor(H / k), n = w * h;
+  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  const inv = 1 / (255 * k * k);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < k; j++) {
+      let o = ((y * k + j) * W + x * k) * 4;
+      for (let i = 0; i < k; i++, o += 4) { r += rgba[o]; g += rgba[o + 1]; b += rgba[o + 2]; }
+    }
+    const p = y * w + x;
+    R[p] = r * inv; G[p] = g * inv; B[p] = b * inv;
+  }
+  return { w, h, k, R, G, B };
+}
+
+/* ---------- 2. filters ---------- */
+function kernel(sigma) {
+  const r = Math.ceil(3 * sigma), k = new Float64Array(2 * r + 1);
+  let s = 0;
+  for (let i = -r; i <= r; i++) { k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)); s += k[i + r]; }
+  for (let i = 0; i < k.length; i++) k[i] /= s;
+  return { k, r };
+}
+
+function blur(src, w, h, sigma) {
+  if (!(sigma > 0)) return Float32Array.from(src);
+  const { k, r } = kernel(sigma), tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let i = -r; i <= r; i++) { let xx = x + i; xx = xx < 0 ? 0 : xx >= w ? w - 1 : xx; s += k[i + r] * src[row + xx]; }
+      tmp[row + x] = s;
+    }
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let i = -r; i <= r; i++) { let yy = y + i; yy = yy < 0 ? 0 : yy >= h ? h - 1 : yy; s += k[i + r] * tmp[yy * w + x]; }
+    out[y * w + x] = s;
+  }
+  return out;
+}
+
+const at = (a, w, h, x, y) => a[(y < 0 ? 0 : y >= h ? h - 1 : y) * w + (x < 0 ? 0 : x >= w ? w - 1 : x)];
+
+/* Largest Hessian eigenvalue, scale-normalized. Dark lines (capillaries) give large positive values. */
+function ridge(F, w, h, sigma) {
+  const S = blur(F, w, h, sigma), out = new Float32Array(w * h), s2 = sigma * sigma;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const c = S[y * w + x];
+    const hxx = at(S, w, h, x + 1, y) + at(S, w, h, x - 1, y) - 2 * c;
+    const hyy = at(S, w, h, x, y + 1) + at(S, w, h, x, y - 1) - 2 * c;
+    const hxy = (at(S, w, h, x + 1, y + 1) - at(S, w, h, x + 1, y - 1) - at(S, w, h, x - 1, y + 1) + at(S, w, h, x - 1, y - 1)) / 4;
+    const m = (hxx + hyy) / 2, d = Math.sqrt(((hxx - hyy) / 2) ** 2 + hxy * hxy);
+    out[y * w + x] = s2 * (m + d);
+  }
+  return out;
+}
+
+function mad(a) {
+  const s = Float32Array.from(a).sort(), med = s[s.length >> 1];
+  const d = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) d[i] = Math.abs(a[i] - med);
+  d.sort();
+  return 1.4826 * d[d.length >> 1] + 1e-4;
+}
+
+const FEATURE_NAMES = ['flat', 'flat_s1', 'flat_s2', 'ridge_1', 'ridge_1.6', 'ridge_2.5', 'ridge_4', 'dog_1_4', 'dog_2_8',
+  'red', 'red_s2', 'lum', 'sat', 'lum_s3', 'grad', 'lstd', 'log_scale', 'dog_raw', 'grad_4'];
+const NF = FEATURE_NAMES.length;
+
+/* Per-pixel features, returned as one Float32Array of n*NF values (pixel-major), plus maps reused later. */
+function features(img) {
+  const { w, h, R, G, B } = img, n = w * h;
+  const L = new Float32Array(n), q = new Float32Array(n), sat = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    L[i] = 0.3 * R[i] + 0.59 * G[i] + 0.11 * B[i];
+    q[i] = (R[i] - G[i]) / (R[i] + G[i] + 1e-3);
+    const mx = Math.max(R[i], G[i], B[i]), mn = Math.min(R[i], G[i], B[i]);
+    sat[i] = (mx - mn) / (mx + 1e-3);
+  }
+  const bgL = blur(L, w, h, 10), F = new Float32Array(n);
+  for (let i = 0; i < n; i++) F[i] = L[i] / Math.max(bgL[i], 1e-3);
+  const bq = blur(q, w, h, 10), qf = new Float32Array(n);
+  for (let i = 0; i < n; i++) qf[i] = q[i] - bq[i];
+  const F1 = blur(F, w, h, 1), F2 = blur(F, w, h, 2), F4 = blur(F, w, h, 4), F8 = blur(F, w, h, 8);
+  const r1 = ridge(F, w, h, 1), r16 = ridge(F, w, h, 1.6), r25 = ridge(F, w, h, 2.5), r4 = ridge(F, w, h, 4);
+  const dog1 = new Float32Array(n), dog2 = new Float32Array(n);
+  for (let i = 0; i < n; i++) { dog1[i] = F1[i] - F4[i]; dog2[i] = F2[i] - F8[i]; }
+  const s = mad(dog1), ls = Math.log(s);
+  const qf2 = blur(qf, w, h, 2), L3 = blur(L, w, h, 3), B15 = blur(F, w, h, 1.5);
+  const FF = new Float32Array(n);
+  for (let i = 0; i < n; i++) FF[i] = F[i] * F[i];
+  const m2 = blur(FF, w, h, 4);
+  const X = new Float32Array(n * NF);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * NF;
+    const gx = (at(B15, w, h, x + 1, y) - at(B15, w, h, x - 1, y)) / 2, gy = (at(B15, w, h, x, y + 1) - at(B15, w, h, x, y - 1)) / 2;
+    X[o] = (F[i] - 1) / s; X[o + 1] = (F1[i] - 1) / s; X[o + 2] = (F2[i] - 1) / s;
+    X[o + 3] = r1[i] / s; X[o + 4] = r16[i] / s; X[o + 5] = r25[i] / s; X[o + 6] = r4[i] / s;
+    X[o + 7] = dog1[i] / s; X[o + 8] = dog2[i] / s;
+    X[o + 9] = qf[i]; X[o + 10] = qf2[i]; X[o + 11] = L[i]; X[o + 12] = sat[i]; X[o + 13] = L3[i];
+    X[o + 14] = Math.hypot(gx, gy) / s; X[o + 15] = Math.sqrt(Math.max(m2[i] - F4[i] * F4[i], 0)) / s;
+    X[o + 16] = ls; X[o + 17] = dog1[i];
+    const ex = (at(F4, w, h, x + 1, y) - at(F4, w, h, x - 1, y)) / 2, ey = (at(F4, w, h, x, y + 1) - at(F4, w, h, x, y - 1)) / 2;
+    X[o + 18] = Math.hypot(ex, ey) / s;
+  }
+  return { X, w, h, F, scale: s, r1, r16, r25, r4 };
+}
+
+/* ---------- 3. neural network ---------- */
+function mlp(net, x, out) {
+  // net: { mean, scale, layers: [{W: flat in*out row-major by input, b, in, out}], act: 'relu', final: 'softmax'|'identity' }
+  let a = new Float64Array(x.length);
+  for (let i = 0; i < x.length; i++) a[i] = (x[i] - net.mean[i]) / net.scale[i];
+  for (let l = 0; l < net.layers.length; l++) {
+    const L = net.layers[l], z = new Float64Array(L.out);
+    for (let j = 0; j < L.out; j++) z[j] = L.b[j];
+    for (let i = 0; i < L.in; i++) { const ai = a[i]; if (ai === 0) continue; const row = i * L.out; for (let j = 0; j < L.out; j++) z[j] += ai * L.W[row + j]; }
+    if (l < net.layers.length - 1) for (let j = 0; j < L.out; j++) z[j] = z[j] > 0 ? z[j] : 0;
+    a = z;
+  }
+  if (net.final === 'softmax') {
+    let m = -Infinity; for (const v of a) m = Math.max(m, v);
+    let s = 0; for (let j = 0; j < a.length; j++) { a[j] = Math.exp(a[j] - m); s += a[j]; }
+    for (let j = 0; j < a.length; j++) a[j] /= s;
+  } else if (net.final === 'logistic') { for (let j = 0; j < a.length; j++) a[j] = 1 / (1 + Math.exp(-a[j])); }
+  if (out) { for (let j = 0; j < a.length; j++) out[j] = a[j]; return out; }
+  return a;
+}
+
+function classify(model, fx) {
+  const { X, w, h } = fx, n = w * h, pV = new Float32Array(n), pG = new Float32Array(n), buf = new Float64Array(3);
+  for (let i = 0; i < n; i++) {
+    mlp(model.pixel, X.subarray(i * NF, i * NF + NF), buf);
+    pV[i] = buf[1]; pG[i] = buf[2];
+  }
+  return { pV, pG, vt: model.thresholds.vessel, gt: model.thresholds.glare };
+}
+
+/* ---------- 4. scan quality ---------- */
+const GLOBAL_NAMES = ['log_scale', 'log_ridge_1_over_4', 'log_ridge_16_over_25', 'log_lap_var', 'vessel_frac', 'glare_frac', 'mean_conf', 'log_fine_noise'];
+
+function globalFeatures(fx, maps) {
+  const { w, h, F, scale, r1, r16, r25, r4 } = fx, { pV, pG, vt, gt } = maps, n = w * h;
+  let nv = 0, ng = 0, conf = 0;
+  for (let i = 0; i < n; i++) { if (pG[i] > gt) ng++; else if (pV[i] > vt) { nv++; conf += pV[i]; } }
+  // ridge ratios on the pixels the network calls capillary; fall back to the strongest 2% ridges
+  let idx = [];
+  if (nv >= 50) { for (let i = 0; i < n; i++) if (pG[i] <= gt && pV[i] > vt) idx.push(i); }
+  else { const o = Array.from(r25, (v, i) => [v, i]).sort((a, b) => b[0] - a[0]); idx = o.slice(0, Math.max(50, Math.floor(n * 0.02))).map(p => p[1]); }
+  let a1 = 0, a4 = 0, a16 = 0, a25 = 0;
+  for (const i of idx) { a1 += Math.max(r1[i], 0); a4 += Math.max(r4[i], 0); a16 += Math.max(r16[i], 0); a25 += Math.max(r25[i], 0); }
+  const F1 = blur(F, w, h, 1), fine = new Float32Array(n), lap = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    fine[i] = F[i] - F1[i];
+    lap[i] = at(F1, w, h, x + 1, y) + at(F1, w, h, x - 1, y) + at(F1, w, h, x, y + 1) + at(F1, w, h, x, y - 1) - 4 * F1[i];
+  }
+  let lm = 0; for (let i = 0; i < n; i++) lm += lap[i]; lm /= n;
+  let lv = 0; for (let i = 0; i < n; i++) lv += (lap[i] - lm) ** 2; lv /= n;
+  return [Math.log(scale), Math.log((a1 + 1e-6) / (a4 + 1e-6)), Math.log((a16 + 1e-6) / (a25 + 1e-6)), Math.log(lv + 1e-9),
+    nv / n, ng / n, nv ? conf / nv : 0, Math.log(mad(fine))];
+}
+
+function quality(model, fx, maps, loopsFound) {
+  const g = globalFeatures(fx, maps);
+  const blurPx = Math.exp(mlp(model.focus, g)[0]);            // estimated focus blur, working-image pixels (sigma)
+  const glareFrac = g[5];
+  const q = model.quality;
+  const reasons = [];
+  if (glareFrac > q.max_glare_frac) reasons.push(`LED glare covers ${(glareFrac * 100).toFixed(0)}% of the frame. Add a fresh drop of oil or tilt the light.`);
+  if (blurPx > q.max_blur_px) reasons.push('Out of focus. Turn the focus ring slowly until the loops look crisp, then scan again.');
+  if (loopsFound === 0) reasons.push('No capillary loops found. Check the oil, the finger position and the focus.');
+  const verdict = reasons.length ? 'RETAKE' : blurPx > q.warn_blur_px ? 'USABLE' : 'GOOD';
+  return { verdict, reasons, blurPx, glareFrac, vesselFrac: g[4], confidence: g[6], global: g };
+}
+
+/* ---------- 5. loops ---------- */
+function components(mask, w, h, minArea) {
+  const lab = new Int32Array(w * h).fill(-1), comps = [], stack = [];
+  for (let s = 0; s < w * h; s++) {
+    if (!mask[s] || lab[s] >= 0) continue;
+    const px = []; lab[s] = comps.length; stack.push(s);
+    while (stack.length) {
+      const p = stack.pop(); px.push(p);
+      const x = p % w, y = (p - x) / w;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const q = yy * w + xx;
+        if (mask[q] && lab[q] < 0) { lab[q] = comps.length; stack.push(q); }
+      }
+    }
+    comps.push(px);
+  }
+  return comps.filter(c => c.length >= minArea);
+}
+
+/* Zhang-Suen thinning on a small binary patch. Returns the skeleton mask. */
+function thin(m, w, h) {
+  const a = Uint8Array.from(m);
+  const P = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : a[y * w + x]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      const del = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (!a[y * w + x]) continue;
+        const n = [P(x, y - 1), P(x + 1, y - 1), P(x + 1, y), P(x + 1, y + 1), P(x, y + 1), P(x - 1, y + 1), P(x - 1, y), P(x - 1, y - 1)];
+        const B = n.reduce((s, v) => s + v, 0);
+        if (B < 2 || B > 6) continue;
+        let A = 0; for (let i = 0; i < 8; i++) if (!n[i] && n[(i + 1) % 8]) A++;
+        if (A !== 1) continue;
+        if (pass === 0 ? (n[0] * n[2] * n[4] || n[2] * n[4] * n[6]) : (n[0] * n[2] * n[6] || n[0] * n[4] * n[6])) continue;
+        del.push(y * w + x);
+      }
+      if (del.length) { changed = true; for (const p of del) a[p] = 0; }
+    }
+  }
+  return a;
+}
+
+const LOOP_FEATURE_NAMES = ['width_px', 'height_px', 'bbox_w_px', 'skeleton_px', 'tortuosity', 'endpoints', 'branchpoints', 'fill', 'aspect', 'turns'];
+
+function describe(px, w) {
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (const p of px) { const x = p % w, y = (p - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const bw = x1 - x0 + 3, bh = y1 - y0 + 3, m = new Uint8Array(bw * bh);
+  for (const p of px) { const x = p % w, y = (p - x) / w; m[(y - y0 + 1) * bw + (x - x0 + 1)] = 1; }
+  const sk = thin(m, bw, bh);
+  let len = 0, ends = 0, branches = 0;
+  const S = (x, y) => (x < 0 || y < 0 || x >= bw || y >= bh ? 0 : sk[y * bw + x]);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    if (!sk[y * bw + x]) continue;
+    len++;
+    let nb = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && S(x + dx, y + dy)) nb++;
+    if (nb === 1) ends++; else if (nb >= 3) branches++;
+  }
+  // horizontal direction changes along each row band (a proxy for tortuosity of the limbs)
+  let turns = 0;
+  for (let y = 1; y < bh - 1; y += 2) {
+    let prev = -1, dir = 0;
+    for (let x = 0; x < bw; x++) if (sk[y * bw + x]) { if (prev >= 0) { const d = Math.sign(x - prev); if (d && dir && d !== dir) turns++; if (d) dir = d; } prev = x; break; }
+  }
+  // apex: the top skeleton rows
+  let ax = 0, an = 0;
+  for (let y = 0; y < bh && an === 0; y++) for (let x = 0; x < bw; x++) if (sk[y * bw + x]) { ax += x; an++; }
+  const height = y1 - y0 + 1, width = px.length / Math.max(len, 1), skel = [];
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (sk[y * bw + x]) skel.push([x + x0 - 1, y + y0 - 1]);
+  return {
+    box: [x0, y0, x1, y1], apex: [x0 - 1 + (an ? ax / an : bw / 2), y0], area: px.length, skeleton: len, skel,
+    feats: [width, height, x1 - x0 + 1, len, len / Math.max(height, 1), ends, branches, px.length / ((x1 - x0 + 1) * height), (x1 - x0 + 1) / height, turns],
+  };
+}
+
+function loops(model, fx, maps) {
+  const { w, h } = fx, { pV, pG, vt, gt } = maps, n = w * h, mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) mask[i] = pV[i] > vt && pG[i] <= gt ? 1 : 0;
+  const comps = components(mask, w, h, model.loops.min_area_px);
+  const out = [];
+  for (const c of comps) {
+    const d = describe(c, w);
+    if (d.feats[1] < model.loops.min_height_px) continue;            // too short to be a loop
+    // tortuosity: skeleton length / loop height (2 for a straight hairpin, higher when the limbs wind)
+    out.push({ ...d, pixels: c, tortuosity: d.feats[4] });
+  }
+  out.sort((a, b) => a.apex[0] - b.apex[0]);
+  out.forEach((l, i) => (l.id = i + 1));
+  return out;
+}
+
+/* ---------- 6. calibrated widths ---------- */
+/* Lumen width from intensity profiles across the vessel, measured on the FULL-resolution image.
+   At each skeleton point the vessel direction comes from nearby skeleton points; the profile across it
+   is sampled every half pixel and its full width at half depth (FWHM) is taken. The loop's value is
+   the median over its limbs (the apex is skipped: it is wider by nature). */
+function fullFlat(rgba, W, H, k) {
+  const n = W * H, L = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = (0.3 * rgba[4 * i] + 0.59 * rgba[4 * i + 1] + 0.11 * rgba[4 * i + 2]) / 255;
+  const bg = blur(L, W, H, 10 * k), F = new Float32Array(n);
+  for (let i = 0; i < n; i++) F[i] = L[i] / Math.max(bg[i], 1e-3);
+  return { F, W, H, k };
+}
+
+function bil(F, W, H, x, y) {
+  if (x < 0 || y < 0 || x > W - 1 || y > H - 1) return NaN;
+  const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(x0 + 1, W - 1), y1 = Math.min(y0 + 1, H - 1), fx = x - x0, fy = y - y0;
+  return (F[y0 * W + x0] * (1 - fx) + F[y0 * W + x1] * fx) * (1 - fy) + (F[y1 * W + x0] * (1 - fx) + F[y1 * W + x1] * fx) * fy;
+}
+
+/* FWHM of the dark dip across a vessel at full-res point (X, Y) along unit normal (nx, ny). NaN if unclear. */
+function fwhmAt(full, X, Y, nx, ny, prof) {
+  const { F, W, H, k } = full, R = 7 * k, step = 0.5, ns = Math.round(2 * R / step) + 1;
+  for (let i = 0; i < ns; i++) { const t = -R + i * step; prof[i] = bil(F, W, H, X + t * nx, Y + t * ny); if (!(prof[i] === prof[i])) return { w: NaN }; }
+  const c0 = Math.round((R - 2 * k) / step), c1 = Math.round((R + 2 * k) / step);
+  let im = c0; for (let i = c0; i <= c1; i++) if (prof[i] < prof[im]) im = i;
+  const sorted = Array.from(prof.subarray(0, ns)).sort((a, b) => a - b), base = sorted[Math.floor(0.9 * (ns - 1))];
+  const depth = base - prof[im];
+  if (depth < 0.01) return { w: NaN };
+  const lev = prof[im] + depth / 2;
+  let l = im; while (l > 0 && prof[l] < lev) l--;
+  let r = im; while (r < ns - 1 && prof[r] < lev) r++;
+  if (prof[l] < lev || prof[r] < lev) return { w: NaN };
+  const xl = l + (lev - prof[l]) / (prof[l + 1] - prof[l]), xr = r - (lev - prof[r]) / (prof[r - 1] - prof[r]);
+  // integrated absorption across the vessel: blur spreads the dip but conserves its area, so this tracks lumen width
+  const half = Math.max(xr - xl, 2 / step), i0 = Math.max(0, Math.floor(im - 1.5 * half)), i1 = Math.min(ns - 1, Math.ceil(im + 1.5 * half));
+  let area = 0; for (let i = i0; i <= i1; i++) area += Math.max(base - prof[i], 0) * step;
+  return { w: (xr - xl) * step, depth, area };
+}
+
+/* Measurement points along a loop's limbs: full-res position and the normal to the vessel there. */
+function limbPoints(loop, k) {
+  const sk = loop.skel, ytop = loop.box[1], hgt = loop.box[3] - loop.box[1] + 1, pts = [];
+  for (const [cx, cy] of sk) {
+    if (cy < ytop + 0.15 * hgt && sk.length > 12) continue;           // skip the apex: it is wider by nature
+    let sxx = 0, syy = 0, sxy = 0, m = 0;
+    for (const [x, y] of sk) { const dx = x - cx, dy = y - cy; if (dx * dx + dy * dy <= 9) { sxx += dx * dx; syy += dy * dy; sxy += dx * dy; m++; } }
+    if (m < 3) continue;
+    const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    pts.push([(cx + 0.5) * k - 0.5, (cy + 0.5) * k - 0.5, -Math.sin(th), Math.cos(th)]);
+  }
+  return pts;
+}
+
+const median = a => { const b = a.slice().sort((p, q) => p - q); return b[b.length >> 1]; };
+
+function profileWidth(loop, full) {
+  const prof = new Float64Array(Math.round(28 * full.k) + 2), widths = [], depths = [];
+  for (const [X, Y, nx, ny] of limbPoints(loop, full.k)) {
+    const r = fwhmAt(full, X, Y, nx, ny, prof);
+    if (r.w === r.w) { widths.push(r.w); depths.push(r.depth); }
+  }
+  if (widths.length < 3) return { fwhm: NaN, depth: NaN, n: widths.length };
+  return { fwhm: median(widths), depth: median(depths), n: widths.length };
+}
+
+/* Paired measurements for one loop: the same limb points measured in both visits (each frame shifted by its own
+   registration), so differences in which pixels were segmented cannot masquerade as a change.
+   A visit is a list of frames { full, dx, dy, blur }: one capture, or a burst of captures of the same finger.
+   At each point the median over the burst is taken first, which removes capture noise (sensor, focus, JPEG).
+   Returns medians over points of log(B/A) for FWHM, blur-deconvolved FWHM, integrated absorption and depth. */
+function pairedRatios(loopA, visitA, visitB) {
+  const k = visitA[0].full.k, prof = new Float64Array(Math.round(28 * k) + 2), f = [], dc = [], ar = [], dp = [], wa = [];
+  const dec = (w, s) => Math.sqrt(Math.max(w * w - (2.355 * s) ** 2, (0.25 * w) ** 2));
+  const at1 = (visit, X, Y, nx, ny) => {
+    const w = [], d = [], a = [], h = [];
+    for (const fr of visit) {
+      const r = fwhmAt(fr.full, X + fr.dx, Y + fr.dy, nx, ny, prof);
+      if (!(r.w === r.w) || !(r.area > 0)) continue;
+      w.push(Math.log(r.w)); d.push(Math.log(dec(r.w, fr.blur))); a.push(Math.log(r.area)); h.push(Math.log(r.depth));
+    }
+    return w.length * 2 >= visit.length ? [mid(w), mid(d), mid(a), mid(h)] : null;   // most of the burst must see the vessel here
+  };
+  for (const [X, Y, nx, ny] of limbPoints(loopA, k)) {
+    const a = at1(visitA, X, Y, nx, ny); if (!a) continue;
+    const b = at1(visitB, X, Y, nx, ny); if (!b) continue;
+    f.push(b[0] - a[0]); dc.push(b[1] - a[1]); ar.push(b[2] - a[2]); dp.push(b[3] - a[3]); wa.push(Math.exp(a[0]));
+  }
+  if (f.length < 3) return null;
+  return { f: median(f), dec: median(dc), area: median(ar), depth: median(dp), wA: median(wa), n: f.length };
+}
+
+// median that averages the two middle values, so an even-sized burst is not biased
+const mid = a => { const b = a.slice().sort((p, q) => p - q), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+
+// true lumen width (full-res px) ≈ a + b·fwhm + c·blur + d·sqrt(max(fwhm² − (2.355·blur)², 0)), fitted on simulations.
+// The residual SD grows with blur, which gives each width its error bar.
+function calibrateWidth(model, fwhm, blurFull) {
+  const c = model.width;
+  const dec = Math.sqrt(Math.max(fwhm * fwhm - (2.355 * blurFull) ** 2, 0));
+  const est = c.a + c.b * fwhm + c.c * blurFull + c.d * dec;
+  const sd = c.sd0 + c.sd1 * blurFull;
+  return { px: Math.max(est, 0.5), sdPx: sd };
+}
+
+/* ---------- full analysis ---------- */
+function analyze(model, rgba, W, H, umPerPx) {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const img = prepare(rgba, W, H);
+  const fx = features(img);
+  const maps = classify(model, fx);
+  const L = loops(model, fx, maps);
+  const q = quality(model, fx, maps, L.length);
+  const um = umPerPx * img.k;                                     // micrometers per working pixel
+  const full = fullFlat(rgba, W, H, img.k);
+  const blurFull = q.blurPx * img.k;
+  for (const l of L) {
+    const p = profileWidth(l, full);
+    l.fwhm = p.fwhm; l.depth = p.depth;
+    if (p.fwhm === p.fwhm) {
+      const cw = calibrateWidth(model, p.fwhm, blurFull);
+      l.widthUm = cw.px * umPerPx; l.widthSdUm = cw.sdPx * umPerPx;
+    } else { l.widthUm = NaN; l.widthSdUm = NaN; }
+    l.heightUm = l.feats[1] * um;
+  }
+  const fovMm = img.w * um / 1000;
+  return {
+    img, fx, maps, loops: L, quality: q, umPerWorkPx: um, density: L.length / fovMm, fovMm, full,
+    ms: (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0,
+  };
+}
+
+/* ---------- 7. change tracking ----------
+   Widths are compared as a PAIRED test-retest statistic: the log ratio of the raw profile widths of the same
+   loop in the two visits. Bias in the absolute calibration cancels; what is left is measurement noise, whose
+   size (as a function of focus blur) was measured on simulated unchanged loops scanned twice. */
+function fft(re, im, inv) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (inv ? 2 : -2) * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let j = 0; j < len / 2; j++) {
+        const ar = re[i + j], ai = im[i + j], br = re[i + j + len / 2] * cr - im[i + j + len / 2] * ci, bi = re[i + j + len / 2] * ci + im[i + j + len / 2] * cr;
+        re[i + j] = ar + br; im[i + j] = ai + bi; re[i + j + len / 2] = ar - br; im[i + j + len / 2] = ai - bi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+
+function fft2(re, im, W, H, inv) {
+  const rr = new Float64Array(W), ri = new Float64Array(W);
+  for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) { rr[x] = re[y * W + x]; ri[x] = im[y * W + x]; } fft(rr, ri, inv); for (let x = 0; x < W; x++) { re[y * W + x] = rr[x]; im[y * W + x] = ri[x]; } }
+  const cr = new Float64Array(H), ci = new Float64Array(H);
+  for (let x = 0; x < W; x++) { for (let y = 0; y < H; y++) { cr[y] = re[y * W + x]; ci[y] = im[y * W + x]; } fft(cr, ci, inv); for (let y = 0; y < H; y++) { re[y * W + x] = cr[y]; im[y * W + x] = ci[y]; } }
+}
+
+/* Translation that maps image A onto image B, from phase correlation of the capillary probability maps. */
+function register(a, b, w, h, maxShift = 120) {
+  let W = 1; while (W < w * 2) W <<= 1;
+  let H = 1; while (H < h * 2) H <<= 1;
+  const load = m => {
+    const re = new Float64Array(W * H), im = new Float64Array(W * H);
+    let mean = 0; for (let i = 0; i < w * h; i++) mean += m[i]; mean /= w * h;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const win = (0.5 - 0.5 * Math.cos(2 * Math.PI * (x + 0.5) / w)) * (0.5 - 0.5 * Math.cos(2 * Math.PI * (y + 0.5) / h));
+      re[y * W + x] = (m[y * w + x] - mean) * win;
+    }
+    fft2(re, im, W, H, false);
+    return [re, im];
+  };
+  const [ar, ai] = load(a), [br, bi] = load(b);
+  const re = new Float64Array(W * H), im = new Float64Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = br[i] * ar[i] + bi[i] * ai[i], c = bi[i] * ar[i] - br[i] * ai[i], m = Math.hypot(r, c) + 1e-12;
+    re[i] = r / m; im[i] = c / m;
+  }
+  fft2(re, im, W, H, true);
+  let best = -Infinity, bx = 0, by = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = x < W / 2 ? x : x - W, sy = y < H / 2 ? y : y - H;
+    if (Math.abs(sx) > maxShift || Math.abs(sy) > maxShift) continue;
+    if (re[y * W + x] > best) { best = re[y * W + x]; bx = sx; by = sy; }
+  }
+  const v = (sx, sy) => re[((sy + H) % H) * W + ((sx + W) % W)];
+  const sub = (m, c, p) => { const d = m - 2 * c + p; return d ? 0.5 * (m - p) / d : 0; };
+  const dx = bx + sub(v(bx - 1, by), best, v(bx + 1, by)), dy = by + sub(v(bx, by - 1), best, v(bx, by + 1));
+  let mean = 0; for (let i = 0; i < W * H; i++) mean += re[i]; mean /= W * H;
+  let sd = 0; for (let i = 0; i < W * H; i++) sd += (re[i] - mean) ** 2; sd = Math.sqrt(sd / (W * H));
+  return { dx, dy, peak: best, snr: (best - mean) / (sd + 1e-12) };
+}
+
+const CHANGE_FEATURES = ['fwhm_ratio', 'deconv_ratio', 'area_ratio', 'depth_ratio', 'abs_fwhm_ratio', 'abs_deconv_ratio', 'blur_mean', 'blur_ratio', 'log_width', 'points'];
+function changeFeatures(pr, sh, blurA, blurB) {
+  const f = pr.f - sh.f, dc = pr.dec - sh.dec;
+  return [f, dc, pr.area - sh.area, pr.depth - sh.depth, Math.abs(f), Math.abs(dc), (blurA + blurB) / 2, Math.log(blurB / blurA), Math.log(pr.wA), Math.log(pr.n)];
+}
+
+/* A and B are analyses of one scan each, or arrays of analyses from a burst (several captures in one visit).
+   With a burst, the sharpest capture that passes the scan check stands for the visit. opts.combine instead takes the
+   median over the whole burst at every point. We tested that and it did not help (see si/README.md), so the page
+   does not use it; train/bursts.mjs does, to keep the experiment repeatable. */
+function pickBurst(frames) {
+  const ok = frames.filter(r => r.quality.verdict !== 'RETAKE'), use = ok.length ? ok : frames;
+  return use.slice().sort((p, q) => p.quality.blurPx - q.quality.blurPx);
+}
+
+function compare(model, visitA, visitB, opts = {}) {
+  const cut = v => (opts.combine ? v : v.slice(0, 1));
+  const As = cut(pickBurst([].concat(visitA))), Bs = cut(pickBurst([].concat(visitB))), A = As[0], B = Bs[0], change = model.change;
+  const { w, h } = A.img;
+  const reg = register(A.maps.pV, B.maps.pV, w, h);
+  const k = A.img.k, toFrame = (r, g) => ({ full: r.full, dx: g.dx * k, dy: g.dy * k, blur: r.quality.blurPx * k });
+  const inA = As.map((r, i) => toFrame(r, i ? register(A.maps.pV, r.maps.pV, w, h) : { dx: 0, dy: 0 }));
+  const inB = Bs.map((r, i) => toFrame(r, i ? register(A.maps.pV, r.maps.pV, w, h) : reg));
+  const tol = opts.matchTolPx ?? model.change.match_tol_px;
+  const pairs = [];
+  for (const a of A.loops) for (const b of B.loops) {
+    const d = Math.hypot(a.apex[0] + reg.dx - b.apex[0], a.apex[1] + reg.dy - b.apex[1]);
+    if (d <= tol) pairs.push([d, a, b]);
+  }
+  pairs.sort((p, q) => p[0] - q[0]);
+  const usedA = new Set(), usedB = new Set(), raw = [];
+  const blurA = mid(inA.map(f => f.blur)), blurB = mid(inB.map(f => f.blur));
+  for (const [d, a, b] of pairs) {
+    if (usedA.has(a) || usedB.has(b)) continue;
+    if (!(a.widthUm > 0) || !(b.widthUm > 0)) continue;           // no reliable width on one side: not compared
+    usedA.add(a); usedB.add(b);
+    const pr = pairedRatios(a, inA, inB);
+    if (pr) raw.push({ a, b, d, pr });
+  }
+  // Focus, lighting, oil and finger pressure shift every loop in a frame together between visits. Most loops do not
+  // change, so the median ratio across the frame is that shared shift; it is removed before judging each loop.
+  const med = key => (raw.length >= 4 ? mid(raw.map(r => r.pr[key])) : 0);
+  const shared = { f: med('f'), dec: med('dec'), area: med('area'), depth: med('depth') };
+  const matches = [];
+  for (const { a, b, d, pr } of raw) {
+    const x = changeFeatures(pr, shared, blurA, blurB);
+    const p = mlp(change.net, x)[0];
+    // size of the change: a linear estimate of log(width after / width before), trained on simulated visits
+    const e = change.effect, lr = e ? e.b + x.reduce((t, v, i) => t + v * e.w[i], 0) : pr.dec - shared.dec, rel = Math.exp(lr) - 1;
+    const flag = p >= change.p_threshold && Math.abs(rel) >= change.min_rel;
+    matches.push({ a, b, dist: d, p, x, deltaUm: a.widthUm * rel, rel, flag: flag ? (lr > 0 ? 'wider' : 'narrower') : null });
+  }
+  matches.sort((p, q) => p.a.apex[0] - q.a.apex[0]);                // left to right, as they appear
+  // loops present in only one session, ignoring those that fall outside the shared field of view
+  const inside = (x, y, m = 8) => x >= m && y >= m && x < w - m && y < h - m;
+  const lost = A.loops.filter(a => !usedA.has(a) && inside(a.apex[0] + reg.dx, a.apex[1] + reg.dy));
+  const gained = B.loops.filter(b => !usedB.has(b) && inside(b.apex[0] - reg.dx, b.apex[1] - reg.dy));
+  return { reg, matches, lost, gained, shared, frames: [As.length, Bs.length], flagged: matches.filter(m => m.flag).length };
+}
+
+/* ---------- the check Captrail had before Sentinel ----------
+   Same formula as sharpness() in capture-core.js (October 2026): variance of the Laplacian on a 320 px grey copy.
+   Kept here only so the page and si/train/gate_trial.py can show what Sentinel changes. Sentinel never uses it. */
+function octoberSharpness(rgba, W, H) {
+  const { w, h, R, G, B } = prepare(rgba, W, H), g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = 255 * (0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i]);
+  let sum = 0, sum2 = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i];
+    sum += l; sum2 += l * l; n++;
+  }
+  return Math.round(sum2 / n - (sum / n) ** 2);
+}
+
+return { WORK_W, prepare, blur, ridge, FEATURE_NAMES, NF, features, mlp, classify, GLOBAL_NAMES, globalFeatures, quality, thin, LOOP_FEATURE_NAMES, loops, fullFlat, fwhmAt, limbPoints, profileWidth, pairedRatios, calibrateWidth, analyze, register, CHANGE_FEATURES, changeFeatures, pickBurst, compare, octoberSharpness };
+})();
+// Real-scan check: how many real scans does Sentinel accept and refuse? Runs from one offline file (build.mjs).
+// It reports no widths on purpose: nobody measured the true width of these loops, so a width here proves nothing.
+
+const IMAGE = /\.(jpe?g|jpe|jfif|png|webp|avif|bmp|gif|tiff?|heic|heif)$/i;
+// Saving in the Captrail app writes NAME_raw.png plus one of these (LOOKS and btnDownload in capture-core.js).
+const PROCESSED = /_(enhanced|annotated|warm|sharp|capillary|gray)( ?\(\d+\))?\.\w+$/i;
+const base = p => p.split('/').pop();
+const folderOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+
+// Sort a folder's files before anything is decoded. Processed copies are made by the app, not taken by the microscope.
+function sortFiles(paths) {
+  const out = { images: [], processed: 0, zips: 0, other: 0, folders: 0 }, folders = new Set();
+  for (const p of [...paths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const n = base(p);
+    if (n.startsWith('.')) continue;                                  // hidden system files
+    const zip = /\.zip$/i.test(n);
+    if (!zip && !IMAGE.test(n)) { out.other++; continue; }
+    folders.add(folderOf(p));                                         // a folder with only a zip still counts as a folder
+    if (zip) out.zips++; else if (PROCESSED.test(n)) out.processed++; else out.images.push(p);
+  }
+  out.folders = folders.size;
+  return out;
+}
+
+// Exact copies of a scan must not be counted twice. FNV-1a over the pixels, with two seeds.
+function pixelKey(data, W, H) {
+  const px = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
+  let a = 2166136261, b = 3339451269;
+  for (let i = 0; i < px.length; i++) { a = Math.imul(a ^ px[i], 16777619); b = Math.imul(b ^ (px[i] >>> 7) ^ i, 709607); a ^= a >>> 13; b ^= b >>> 15; }
+  return `${W}x${H}:${a >>> 0}:${b >>> 0}`;
+}
+
+// One scan, judged by the same code and limits as the Sentinel page.
+function judge(model, rgba, W, H) {
+  const r = S.analyze(model, rgba, W, H, 1), q = r.quality, lim = model.quality;
+  return { verdict: q.verdict, blurPx: q.blurPx, glareFrac: q.glareFrac, loops: r.loops.length, focus: q.blurPx > lim.max_blur_px, glare: q.glareFrac > lim.max_glare_frac, noLoops: r.loops.length === 0 };
+}
+
+function tally(rows) {
+  const n = f => rows.filter(f).length, folders = new Map();
+  for (const r of rows) { const f = folderOf(r.path); folders.set(f, folders.get(f) || r.verdict !== 'RETAKE'); }
+  return {
+    checked: rows.length, good: n(r => r.verdict === 'GOOD'), usable: n(r => r.verdict === 'USABLE'), refused: n(r => r.verdict === 'RETAKE'),
+    focus: n(r => r.focus), glare: n(r => r.glare), noLoops: n(r => r.noLoops),
+    foldersChecked: folders.size, foldersPassed: [...folders.values()].filter(Boolean).length,
+  };
+}
+
+const pct = (a, b) => (b ? `${Math.round(100 * a / b)}%` : 'n/a');
+
+// Counts only. No file names, folder names or images, so this is the part that can go in the entry.
+function summaryText(t, left, version, run = 1) {
+  const ok = t.good + t.usable, L = [
+    `Captrail Sentinel ${version}, check of real scans`, '',
+    `Scans checked: ${t.checked}`,
+    `Accepted: ${ok} of ${t.checked} (${pct(ok, t.checked)}): ${t.good} good, ${t.usable} usable`,
+    `Refused: ${t.refused} of ${t.checked} (${pct(t.refused, t.checked)})`,
+    `  Out of focus: ${t.focus}`, `  Too much glare: ${t.glare}`, `  No loops found: ${t.noLoops}`, '  (one scan can have more than one reason)',
+  ];
+  if (left.folders > 1) {
+    const none = left.folders - t.foldersChecked;
+    L.push(`Folders with at least one accepted scan: ${t.foldersPassed} of ${left.folders}${none ? ` (${none} had no scan to check)` : ''}`);
+  }
+  if (run > 1) L.push('', `This is run ${run}. Results had already been seen when its scans were chosen. Quote the first full run.`);
+  L.push('', 'Left out:',
+    `  Marked by hand as not a finger scan: ${left.byHand}`, `  Exact copies: ${left.copies}`, `  Copies processed by the Captrail app: ${left.processed}`,
+    `  Files that would not open: ${left.unreadable}`, `  Zip files not opened: ${left.zips}`, `  Files that are not images: ${left.other}`, '',
+    'This shows how often Sentinel accepts real scans. It does not show that its decisions or widths are right:',
+    'nobody has compared these results with an expert. Sentinel does not diagnose anything.');
+  return L.join('\n');
+}
+
+const cell = v => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+function detailCsv(rows) {
+  const L = [['file', 'answer', 'out_of_focus', 'glare', 'no_loops', 'blur_px', 'glare_percent', 'loops_found']];
+  for (const r of rows) L.push([r.path, r.verdict, r.focus ? 1 : 0, r.glare ? 1 : 0, r.noLoops ? 1 : 0, r.blurPx.toFixed(2), (100 * r.glareFrac).toFixed(1), r.loops]);
+  return L.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+/* ---------- page ---------- */
+function start(model) {
+  const $ = s => document.querySelector(s), pause = () => new Promise(r => setTimeout(r));
+  let items = [], left = null, rows = [], job = 0, shown = 0;
+
+  // same steps as loadImage() in sentinel-ui.js: big photos are reduced to 1280 px
+  async function pixels(file) {
+    const url = URL.createObjectURL(file), img = new Image();
+    try {
+      img.src = url; await img.decode();
+      const W = img.naturalWidth, H = img.naturalHeight, f = Math.min(1, 1280 / Math.max(W, H)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(W * f)); c.height = Math.max(1, Math.round(H * f));
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, c.width, c.height);
+      return { canvas: c, data: g.getImageData(0, 0, c.width, c.height).data };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const say = t => { $('#progress').textContent = ''; $('#status').textContent = t; };
+  const progress = t => { $('#status').textContent = ''; $('#progress').textContent = t; };      // not read aloud for every file
+  const show = (id, on) => { $(id).hidden = !on; };
+
+  async function load(files) {
+    const mine = ++job, byPath = new Map(files.map(f => [f.webkitRelativePath || f.name, f])), s = sortFiles(byPath.keys()), seen = new Set();
+    const out = { byHand: 0, copies: 0, unreadable: 0, processed: s.processed, zips: s.zips, other: s.other, folders: s.folders };
+    items = []; rows = []; left = out; $('#run').disabled = false;
+    $('#grid').replaceChildren(); show('#pick', false); show('#results', false);
+    for (const [i, path] of s.images.entries()) {
+      progress(`Opening ${i + 1} of ${s.images.length}…`);
+      await pause();
+      const p = await pixels(byPath.get(path)).catch(() => null);
+      if (mine !== job) return;                                       // another folder was chosen meanwhile
+      if (!p) { out.unreadable++; continue; }
+      const key = pixelKey(p.data, p.canvas.width, p.canvas.height);
+      if (seen.has(key)) { out.copies++; continue; }
+      seen.add(key);
+      const th = document.createElement('canvas'), h = Math.max(1, Math.round(160 * p.canvas.height / p.canvas.width));
+      th.width = 160; th.height = h; th.getContext('2d').drawImage(p.canvas, 0, 0, 160, h);
+      const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span'), dir = document.createElement('small');
+      box.type = 'checkbox'; name.textContent = base(path); dir.textContent = folderOf(path).split('/').slice(1).join('/'); name.append(dir);
+      lab.append(th, box, name); $('#grid').append(lab);
+      items.push({ path, file: byPath.get(path), box });
+    }
+    if (mine !== job) return;
+    const notes = [];
+    if (s.zips) notes.push(`${s.zips} zip ${s.zips === 1 ? 'file was' : 'files were'} not opened. Unzip first, then choose the folder again.`);
+    if (s.processed) notes.push(`${s.processed} processed ${s.processed === 1 ? 'copy' : 'copies'} from the Captrail app left out.`);
+    if (left.copies) notes.push(`${left.copies} exact ${left.copies === 1 ? 'copy' : 'copies'} left out.`);
+    if (left.unreadable) notes.push(`${left.unreadable} would not open. iPhone HEIC photos need converting to JPEG.`);
+    if (s.other) notes.push(`${s.other} other ${s.other === 1 ? 'file is not an image' : 'files are not images'}.`);
+    say(items.length ? `${items.length} ${items.length === 1 ? 'scan' : 'scans'} ready. ${notes.join(' ')}` : `No scans found. ${notes.join(' ')}`);
+    show('#pick', items.length > 0);
+  }
+
+  async function run() {
+    const mine = job, use = items.filter(i => !i.box.checked);
+    if (!use.length) return say('Every scan is marked as left out.');
+    $('#run').disabled = true; items.forEach(i => { i.box.disabled = true; });      // no changing the list once answers can be seen
+    left.byHand = items.length - use.length; rows = []; const t0 = performance.now();
+    try {
+      for (const [i, it] of use.entries()) {
+        const min = i > 1 ? Math.ceil((performance.now() - t0) / i * (use.length - i) / 60000) : 0;
+        progress(`Checking ${i + 1} of ${use.length}…${min > 1 ? ` About ${min} minutes left. Keep this tab open.` : ''}`);
+        await pause();
+        const p = await pixels(it.file);
+        if (mine !== job) return;
+        rows.push({ path: it.path, ...judge(model, p.data, p.canvas.width, p.canvas.height) });
+      }
+      const t = tally(rows);
+      $('#accepted').textContent = `${t.good + t.usable} of ${t.checked}`; $('#refused').textContent = `${t.refused} of ${t.checked}`;
+      $('#summary').textContent = summaryText(t, left, model.version, ++shown);
+      say(`Done. ${t.good + t.usable} accepted, ${t.refused} refused.`); show('#results', true); $('#resultTitle').focus();
+    } catch (e) { if (mine !== job) return; rows = []; say(`Stopped, no result. A scan could not be checked: ${e.message}`); } finally { if (mine === job && !rows.length) $('#run').disabled = false; }
+  }
+
+  function save(name, text, type) {
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type }));
+    a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  for (const id of ['#folder', '#files']) $(id).addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) load(f); });
+  $('#run').addEventListener('click', run);
+  $('#saveSummary').addEventListener('click', () => save('sentinel-real-scan-summary.txt', $('#summary').textContent + '\n', 'text/plain'));
+  $('#saveDetail').addEventListener('click', () => save('PRIVATE-sentinel-file-list.csv', '\ufeff' + detailCsv(rows), 'text/csv'));
+}
+
+start({"name":"captrail-sentinel","version":"1.1.0","features":["flat","flat_s1","flat_s2","ridge_1","ridge_1.6","ridge_2.5","ridge_4","dog_1_4","dog_2_8","red","red_s2","lum","sat","lum_s3","grad","lstd","log_scale","dog_raw","grad_4"],"classes":["skin","capillary","glare"],"pixel":{"mean":[-4.310142650725767,-3.886233645199542,-3.131730874456069,0.9277095982416136,1.5319848283464244,2.0627058691582154,2.2915676217678165,-1.920184863110455,-2.2163870709133033,0.005204633739921938,0.0034512916796024854,0.5208446642313785,0.4331330363246131,0.5301586218123171,1.3440181684451753,5.258871876481401,-4.976570262538701,-0.020607687922357606,0.6326397521779098],"scale":[11.085686696270264,9.972572600110867,8.704595201533282,1.9500156196295428,2.6369117019379136,3.06395525273691,3.2683631530268142,4.790989443999907,5.642294982934401,0.05949439728371664,0.03861516345298766,0.16762480563250362,0.21218741060850205,0.15874460265421053,2.208563204735199,6.5243893691476345,0.8211431665694437,0.055310384645084094,0.9195064547253282],"final":"softmax","layers":[{"in":19,"out":32,"W":[0.03286980092525482,0.09554269909858704,-0.086046501994133,-0.16366559267044067,-0.16820169985294342,0.22498540580272675,0.13858330249786377,0.3563658893108368,1.1737885475158691,0.42207759618759155,0.10330770164728165,-0.0007430000114254653,0.12886959314346313,-0.16035610437393188,-0.6089876294136047,-0.3856562077999115,-0.30678269267082214,-0.11448589712381363,-0.18301670253276825,-0.01010650023818016,0.30859360098838806,0.05630600079894066,-0.515567421913147,0.23426219820976257,-0.13065020740032196,0.12500819563865662,0.009713299572467804,0.17022289335727692,-0.066144198179245,0.6951475739479065,0.20686779916286469,0.018035899847745895,-0.06439460068941116,0.15168100595474243,-0.30084529519081116,0.0667262002825737,-0.23368370532989502,0.17413589358329773,0.34188398718833923,-0.6510012149810791,0.29084131121635437,0.07876639813184738,-0.013696799986064434,-0.2038927972316742,0.3164187967777252,0.037840601056814194,-0.41329100728034973,-0.23445840179920197,0.2923392951488495,0.30574700236320496,-0.09561090171337128,-0.4327940046787262,0.5169472098350525,-0.10182870179414749,-0.3158056139945984,-0.1158514991402626,0.22777040302753448,0.03529860079288483,0.02478479966521263,-0.1565392017364502,-0.3239412009716034,-0.16409119963645935,0.16246330738067627,-0.1835843026638031,0.33579888939857483,-0.18460510671138763,0.29232311248779297,-0.4145241975784302,-0.10310280323028564,-0.2657794952392578,0.4938848912715912,-1.1619223356246948,-0.26316359639167786,0.6189255714416504,0.03364710137248039,-0.022463899105787277,0.13219040632247925,-0.17571769654750824,-0.30199161171913147,0.14460119605064392,0.17406310141086578,0.006697900127619505,-0.3430708050727844,0.8948761820793152,-0.01659250073134899,0.1326621025800705,-0.10337209701538086,-0.36936649680137634,0.24912869930267334,0.3936038017272949,-0.14738039672374725,0.018691299483180046,-0.48674899339675903,0.06436549872159958,-0.37502869963645935,-0.2387935072183609,-0.27305638790130615,-0.12041790038347244,-0.02265780046582222,-0.36229971051216125,0.0036887999158352613,0.4503485858440399,0.06577260047197342,0.2924466133117676,0.22167879343032837,-0.19110940396785736,0.17073270678520203,-0.06592930108308792,-0.0488521009683609,-0.10623989999294281,-0.07866349816322327,0.5459498167037964,0.15688930451869965,-0.4274553954601288,-0.026585599407553673,-0.7397670149803162,0.31198498606681824,-0.11977949738502502,0.6270421743392944,0.023236799985170364,-0.028259100392460823,0.19052380323410034,0.12079320102930069,0.040994398295879364,-0.3437364995479584,-0.5420398116111755,0.3576894998550415,-0.2969782054424286,0.3815039098262787,0.1458151936531067,-0.02251569926738739,0.13565219938755035,-0.7591378092765808,0.38540810346603394,-0.2086436003446579,0.038912300020456314,0.28627240657806396,-0.033246200531721115,0.0876305028796196,0.14923159778118134,0.04654660075902939,0.0705145001411438,-0.22243089973926544,0.5006664991378784,0.25548461079597473,-0.051847800612449646,-0.4056153893470764,0.5897421836853027,0.04339919984340668,0.32518690824508667,-0.9612395167350769,-0.21819420158863068,0.00937610026448965,-0.14812509715557098,0.000009999999747378752,0.3184708058834076,0.1764466017484665,0.5375317931175232,0.12150699645280838,-0.3938240110874176,-0.3305340111255646,-0.01542349997907877,-0.17458930611610413,0.4681065082550049,-0.6278213858604431,0.5617598295211792,-0.10825339704751968,-0.2733609080314636,0.5306335091590881,-0.8506219983100891,-0.30455100536346436,0.006226100027561188,-0.21692320704460144,-0.07147479802370071,0.013163999654352665,-0.28547391295433044,0.20710669457912445,2.331709861755371,-0.17669600248336792,-1.1143027544021606,-0.11834699660539627,-0.07905220240354538,0.016116900369524956,-0.07031100243330002,0.25202420353889465,0.17686660587787628,0.4954828917980194,1.6185754537582397,-0.032361600548028946,0.2839258015155792,0.07971160113811493,-0.06035169959068298,0.10989409685134888,-0.13345110416412354,0.31180718541145325,-0.3453100025653839,-0.6867421865463257,0.07452789694070816,-0.7998554110527039,-0.10897520184516907,-0.5114374160766602,0.14923450350761414,-0.31451499462127686,-0.09498800337314606,-0.059199899435043335,-0.15412579476833344,0.14945490658283234,0.07208219915628433,0.510051429271698,-0.32422760128974915,0.47337138652801514,-0.18951129913330078,-0.0011300999904051423,-0.08196020126342773,0.17151840031147003,-0.08588439971208572,-0.22377240657806396,-0.0954091027379036,-0.1676228940486908,0.10164249688386917,0.33773040771484375,0.879392683506012,0.16616690158843994,0.35446619987487793,-0.017869999632239342,-0.2943935990333557,-0.4134710133075714,-0.36831051111221313,0.5209810137748718,0.4571669101715088,-0.8835136890411377,0.486755907535553,0.37828919291496277,-0.47470369935035706,-0.3112786114215851,-0.22937999665737152,-0.4357436001300812,-0.21600280702114105,-0.12755030393600464,0.17624959349632263,0.7867711782455444,-0.2939054071903229,-0.21579129993915558,-0.6371613144874573,-0.43536001443862915,-0.19397379457950592,-0.6907439827919006,-0.4231202006340027,-0.23503920435905457,-0.014210700057446957,0.3149546980857849,0.05856480076909065,0.6475483775138855,0.1602851003408432,0.7797049880027771,-0.05791649967432022,-0.34144461154937744,0.3293994069099426,0.38466590642929077,0.19326899945735931,0.21391229331493378,0.01727209985256195,-0.47591060400009155,0.7311717867851257,-0.7939900755882263,-0.427115797996521,-0.052896998822689056,0.35758429765701294,-0.3654218018054962,-0.0271029993891716,1.416924238204956,0.09272310137748718,-0.5896192789077759,0.06926359981298447,0.7602126002311707,0.269464910030365,-0.04243050143122673,0.02816849946975708,1.1667181253433228,0.3896748125553131,-0.633573591709137,-0.40000319480895996,-0.3592127859592438,-0.12178599834442139,0.1566690057516098,0.08291549980640411,0.28387650847435,-0.22249239683151245,-0.0989731028676033,-0.06514120101928711,0.2862977981567383,-0.35387828946113586,0.08832880109548569,0.012954100035130978,0.12906500697135925,-0.21761520206928253,-0.2409760057926178,0.23670099675655365,0.020153900608420372,0.05553850159049034,-0.13213390111923218,0.16710379719734192,0.050901900976896286,-0.0423629991710186,0.0744457021355629,0.07838399708271027,-0.008323200047016144,-0.0928449034690857,-0.048420101404190063,0.8930469751358032,0.13804079592227936,-0.14622889459133148,-0.1032480001449585,-0.10289149731397629,-0.16989649832248688,-0.15023769438266754,-0.08341620117425919,-0.26426878571510315,-0.09101449698209763,-0.13820140063762665,-0.806399405002594,0.5201060771942139,-0.6888645887374878,0.246828094124794,-0.4265995919704437,-0.05901569873094559,-0.19871629774570465,0.031922098249197006,-0.4318701922893524,0.06026269868016243,1.2188868522644043,-0.18159699440002441,0.314979612827301,2.5494678020477295,1.4319648742675781,0.2732639014720917,0.08690059930086136,-0.048228200525045395,-0.030998699367046356,0.043680399656295776,-0.1726749986410141,-3.392453193664551,0.0009858000557869673,0.042846400290727615,-0.15900740027427673,-0.4372645914554596,-0.13928520679473877,-0.07003849744796753,0.179463192820549,0.12611690163612366,-0.425398588180542,0.3192090094089508,-0.3106190860271454,0.035880401730537415,0.0343208983540535,0.7231433987617493,-0.5376049876213074,-0.0263689998537302,-0.6095917820930481,0.7833107709884644,0.2376682013273239,0.4136047959327698,0.23488369584083557,0.3135493993759155,0.3795880973339081,0.048252999782562256,0.214560404419899,-0.28085118532180786,0.17715880274772644,-0.11703120172023773,-0.15708179771900177,-0.32764020562171936,0.4219701886177063,0.15668800473213196,-0.2657155990600586,-0.326884388923645,0.03851639851927757,0.8131003975868225,-0.18861399590969086,-0.050513699650764465,0.9461584091186523,0.18319770693778992,0.20785459876060486,-0.23856009542942047,0.01860480010509491,-0.09710240364074707,-0.035381898283958435,0.42656341195106506,0.17970019578933716,0.12289740145206451,-0.8925914168357849,0.04429519921541214,-0.05865800008177757,0.5872728228569031,-0.355713814496994,0.8641818761825562,-0.08657819777727127,-0.06597849726676941,0.00442539993673563,0.0530129000544548,-0.04042619839310646,0.10930079966783524,-0.098847396671772,0.08636140078306198,0.7851313948631287,0.08454789966344833,0.42538291215896606,-0.7404505014419556,-0.01968960091471672,-0.22695599496364594,-0.22328749299049377,0.05285950005054474,-0.142182394862175,-0.044219598174095154,-0.14684289693832397,-0.17996850609779358,-0.4568690061569214,-0.5816704034805298,-0.09775300323963165,0.760118305683136,-0.07638149708509445,0.8320726752281189,-0.43103718757629395,-0.39620161056518555,-0.13649219274520874,0.28535398840904236,0.5678672194480896,-0.10078410059213638,0.3808279037475586,0.030342699959874153,0.17935329675674438,0.9235054850578308,0.006248000077903271,0.1118227019906044,-0.3794878125190735,0.0033030000049620867,0.09567130357027054,0.06625620275735855,-0.2753106951713562,-0.027866899967193604,-0.09903140366077423,0.6337507963180542,0.04541739821434021,-0.015963900834321976,0.7409234046936035,-0.30209439992904663,0.1004732996225357,0.2668488025665283,0.2201606035232544,-0.07864239811897278,0.020876599475741386,0.04999209940433502,-0.9810994267463684,0.2973349988460541,0.12786610424518585,-0.28369760513305664,0.15930959582328796,-0.5143207907676697,0.12501929700374603,0.2923848032951355,-0.07478170096874237,-0.09165140241384506,-0.37104541063308716,0.0326278991997242,0.26370829343795776,-0.5611165761947632,-0.23032809793949127,0.5765479207038879,-0.16178789734840393,-0.014116600155830383,-0.10775040090084076,-0.09455300122499466,0.03800249844789505,-0.30037230253219604,0.6845301985740662,0.3559519052505493,0.13655489683151245,0.22318799793720245,0.008551999926567078,0.5553804039955139,-0.4980176091194153,0.6325680017471313,-1.7736059427261353,-0.1416299045085907,-0.6832787990570068,0.15139730274677277,-0.39058101177215576,0.36336860060691833,0.06276120245456696,-0.22721169888973236,-0.6588727831840515,-0.5341145992279053,0.288188099861145,0.08015059679746628,0.5897578001022339,-0.14917360246181488,-0.8295496106147766,-0.1439598947763443,-0.2503165900707245,-0.051876798272132874,-0.16357439756393433,-0.22975300252437592,-0.03199080005288124,0.6866657137870789,-1.593714952468872,0.5571485161781311,1.0579975843429565,-0.11262380331754684,-0.22518379986286163,0.7192038297653198,-0.4595384895801544,-0.37904009222984314,0.5232167840003967,0.7495008111000061,0.037687998265028,0.8965106010437012,0.17022040486335754,0.46353599429130554,-0.23506060242652893,0.5492202043533325,0.029958900064229965,-0.0055252001620829105,-0.6201812028884888,-0.23436510562896729,-1.0407233238220215,-0.1565725952386856,0.270640105009079,0.515663206577301,-0.23944680392742157,-0.054807499051094055,-0.8271781802177429,-0.1813237965106964,0.48394718766212463,-0.1757681965827942,-0.4184648096561432,-0.9556074142456055,-0.00944649986922741,0.8148120045661926,-0.341677188873291,-0.12259940057992935,0.13675929605960846,0.6189373135566711,0.14741800725460052,-0.28261908888816833,0.5184240937232971,0.03406690061092377,0.09946519881486893,0.4349241852760315,0.2945447862148285,-0.012918099761009216,0.23726800084114075,-0.15702219307422638,0.21291929483413696,0.19711509346961975,0.11676269769668579,-0.2008437067270279,0.015048000030219555,0.1956298053264618,0.0019271000055596232,-0.29570889472961426,0.0036591000389307737,0.07337210327386856,0.02890150062739849,0.1613813042640686,0.09022799879312515,0.38385260105133057,-0.08570510149002075,-0.34166958928108215,-0.07635849714279175,0.5204905867576599,0.04430430009961128,0.04810290038585663,-0.6068556904792786,0.017508400604128838,0.4772542119026184,-0.10717230290174484,-0.033862799406051636,-0.2955498993396759,0.6350023150444031,0.010786100290715694,-0.13633610308170319,0.18421140313148499,-0.46028628945350647,-0.22552110254764557,0.1944652944803238,0.41982001066207886,-0.23797820508480072,-0.3202534019947052,-0.5260000824928284,-0.03260910138487816,-0.09015999734401703,0.11060570180416107,0.5050600171089172,0.33661749958992004,0.1290780007839203,0.017249299213290215,-0.4079146981239319,-0.0063171000219881535,-0.07366800308227539,0.12064769864082336,0.09070079773664474,-0.5381137728691101,-0.8142142295837402,-0.24355649948120117,0.06872899830341339,0.11271420121192932,-0.8335707187652588,-0.190694198012352],"b":[-0.056828901171684265,0.2232877016067505,-0.411600798368454,-0.3921934962272644,0.31511861085891724,-1.367112398147583,-0.5561619997024536,-0.09182929992675781,0.2453760951757431,0.3411062955856323,0.15203960239887238,0.6345803737640381,0.3713138997554779,0.22701850533485413,-0.10627689957618713,1.0307031869888306,0.36034539341926575,1.0223320722579956,0.7396941781044006,0.028470199555158615,-0.07970230281352997,-0.4403071999549866,-0.8691636919975281,-0.4703201949596405,-0.5618380904197693,-0.41211819648742676,0.8155915141105652,0.9285153150558472,-0.15182019770145416,-0.5576536059379578,0.4335491955280304,0.7186902165412903]},{"in":32,"out":24,"W":[0.06750629842281342,0.0656542032957077,0.19232089817523956,0.16487319767475128,0.14205889403820038,-0.5347132086753845,0.08072839677333832,-0.04195829853415489,-0.0746539980173111,0.5092595815658569,0.0002201000024797395,0.014093399979174137,-0.722152590751648,-0.3571839928627014,0.08219599723815918,-2.5194709300994873,0.2927357852458954,-0.594031810760498,-0.11954329907894135,-0.04220769926905632,0.53228759765625,0.8947805762290955,-0.4972284138202667,-0.36205148696899414,0.006159400101751089,-0.04626619815826416,-0.012499400414526463,0.45086199045181274,0.0321803018450737,0.2946105897426605,0.14464139938354492,-0.40973401069641113,-0.06649400293827057,-0.41229480504989624,-0.3621729910373688,0.6107165217399597,0.5054545998573303,-0.05083389952778816,-0.0472600981593132,1.2762229442596436,-0.29162660241127014,0.11174660176038742,-0.6192308068275452,0.21883229911327362,-0.6838600039482117,-0.07336690276861191,0.5002852082252502,0.17782020568847656,2.6138086318969727,-1.7451690435409546,0.5808513760566711,-0.3039056956768036,0.11053700000047684,0.5728585720062256,1.0747870206832886,0.24455590546131134,-0.6548427939414978,-1.4766136407852173,-1.109576940536499,0.33390939235687256,-0.4192492961883545,-0.5981640219688416,0.34296658635139465,0.6901031732559204,-0.22978469729423523,-1.272342324256897,-0.7990356087684631,0.3150101900100708,-1.5833721160888672,-0.25394880771636963,0.49514758586883545,-1.2587145566940308,0.34381818771362305,0.2494661957025528,-0.513261616230011,-0.15991559624671936,-0.7043029069900513,0.358184814453125,-0.23287339508533478,0.3087024986743927,-0.28676870465278625,0.43716961145401,0.40366849303245544,0.4827935993671417,-0.2721771001815796,0.2902661859989166,-0.09690459817647934,0,0.008772600442171097,0.4497010111808777,-0.6790341138839722,0.3599078059196472,-0.4320754110813141,-1.5339912176132202,0.3263958990573883,-0.27719900012016296,-0.2697441875934601,0.0026779999025166035,-0.07737670093774796,-0.17111100256443024,-0.2500112056732178,0.5287376046180725,0.1364378035068512,0.5874773859977722,-0.17187879979610443,-0.5901846885681152,-0.18624140322208405,0.3481174111366272,0.7811267971992493,0.004463599994778633,0.49380260705947876,0.015681900084018707,0.4123260974884033,-0.272645503282547,0.18899670243263245,0.2278372049331665,-0.11077480018138885,0.05631960183382034,-0.5152499079704285,0.2931734025478363,-0.032030701637268066,-0.3393971920013428,-0.6556251049041748,-0.1550983041524887,0.7606350183486938,0.5086123943328857,0.7121211886405945,-0.7591202855110168,0.45863041281700134,-1.215978980064392,-0.2304627001285553,-0.24870330095291138,-0.8880673050880432,-0.4939559996128082,0.3392485976219177,-0.13127930462360382,-1.9457788467407227,0.2350776046514511,-0.7060419917106628,0.11365120112895966,-0.030526500195264816,0.013303499668836594,0.44947609305381775,0.38562288880348206,-0.676834225654602,-0.5846962928771973,0.20341099798679352,0.49049660563468933,0.38386979699134827,0.2800709903240204,-0.7151932120323181,-0.009264199994504452,-0.006623900029808283,-0.1948941946029663,-0.17339910566806793,0.539044201374054,0.5427886843681335,-0.7508243918418884,-0.07828930020332336,0.09306330233812332,-0.1964893937110901,0.8314065933227539,0.5216950178146362,-0.32422709465026855,0.0823746994137764,0.07860259711742401,0.10413379967212677,0.39297381043434143,-0.21499480307102203,0.14938229322433472,-0.6025722026824951,-0.2678796947002411,0.16660140454769135,0.14574310183525085,-0.5905516147613525,-0.04148999974131584,0.38869360089302063,-0.7744284868240356,-0.1586536020040512,0.2625187039375305,0.5441061854362488,-0.6629536151885986,-0.11229579895734787,-0.6499993801116943,-0.1546788066625595,0.28931039571762085,0.24762320518493652,0.5021837949752808,0.1458698958158493,-0.23017080128192902,-0.3056471049785614,-1.0863193273544312,0.3889662027359009,0.5766968131065369,0.7905458211898804,-0.13592830300331116,0.7297003865242004,0.05670439824461937,-0.1873030960559845,-0.1838696002960205,-0.25190261006355286,-0.49429160356521606,-0.28460559248924255,0.6358180046081543,0.043420299887657166,-0.31153759360313416,0.06416379660367966,0.08871909976005554,-0.8231741189956665,-0.332388699054718,0.2899197041988373,0.03253709897398949,-0.10075999796390533,-0.844621479511261,0.5252687931060791,-0.15038080513477325,-0.2021069973707199,-0.22765080630779266,0.06139669939875603,-0.8471627831459045,0.600523829460144,0.2840062081813812,0.46793919801712036,0.305519700050354,0.1904827058315277,0.282413512468338,-0.3607020080089569,0.09681349992752075,-0.0571880005300045,0.5487567782402039,0.6286200284957886,-0.28694960474967957,0.04050390049815178,0.03990890085697174,-0.3752501904964447,0.4443834125995636,0.31670159101486206,0.2473565936088562,0.6830040216445923,-0.1634628027677536,-0.013622700236737728,0.16591089963912964,-0.3497624099254608,0.40538841485977173,-0.0321992002427578,-0.5236536264419556,0.14812369644641876,-0.09989040344953537,-0.25395920872688293,0.12220829725265503,0.19114890694618225,-0.024498099461197853,0.3852058947086334,-0.06658969819545746,0.0585113987326622,0.03915730118751526,0.6082947850227356,0.6009997725486755,0.2931011915206909,-0.05456459894776344,0.3759937882423401,-0.04533490166068077,0.30094191431999207,-0.9527575969696045,-0.09048599749803543,0.7418593764305115,-0.30988219380378723,-2.3496251106262207,0.02520590089261532,-0.17313019931316376,0.08197619765996933,-0.37764421105384827,-0.0048929001204669476,0.054844699800014496,0.42754438519477844,0.21359729766845703,0.16338400542736053,0.714398205280304,0.20304960012435913,-1.6881961822509766,0.40919849276542664,-0.14462900161743164,0.042768899351358414,0.19512969255447388,0.14159919321537018,0.13789060711860657,0.16990379989147186,-0.4223901927471161,-0.1895183026790619,-0.31353700160980225,0.7607026100158691,0.5172541737556458,0.0647089034318924,0.13306640088558197,0.18385669589042664,0.28874099254608154,1.0357639789581299,-0.023738600313663483,-0.23070140182971954,0.31443101167678833,-0.5832712054252625,-0.00855919998139143,0.021926600486040115,0.3000932037830353,-0.1252371072769165,0.10985449701547623,0.41554298996925354,-1.4794883728027344,-0.15399129688739777,0.36357200145721436,-0.061581600457429886,0.4780902862548828,-0.7400879859924316,0.07942699640989304,-0.7026547789573669,-0.5420418977737427,0.00024510000366717577,-0.7544823884963989,0.08534520119428635,0.11380039900541306,-0.18335379660129547,-0.04800749942660332,-0.41388291120529175,-0.1501988023519516,-0.21350060403347015,-0.33329659700393677,0.10069990158081055,-0.607787013053894,0.39821919798851013,0.5904805064201355,0.022045599296689034,-0.5614181756973267,0.21497049927711487,0.27766379714012146,-0.11287380009889603,-0.9098008871078491,0.5566459894180298,-0.508060097694397,-1.0825411081314087,0.48457780480384827,-0.028277499601244926,0.8946344256401062,0.40864449739456177,0.049244798719882965,0.24289019405841827,0.19471709430217743,0.31547099351882935,0.378874808549881,-0.3934743106365204,0.6566141843795776,-0.2188962996006012,-0.5392012000083923,0.16508139669895172,-0.9180490970611572,-0.08298789709806442,0.5309550166130066,-1.0432543754577637,0.21122929453849792,-0.2508864104747772,0.6609256267547607,-0.20122039318084717,-0.39709240198135376,-0.11919339746236801,0.21488310396671295,-1.696881651878357,0.08235990256071091,-0.4140228033065796,-0.13553200662136078,-0.4833824932575226,0.499094694852829,0.714090883731842,0.05555519834160805,0.39397481083869934,-0.4756850004196167,0.1365671008825302,-0.4312070906162262,0.675663411617279,-0.10463190078735352,0.703095018863678,-0.3752135932445526,0.19905319809913635,0.20674419403076172,-0.04382169991731644,0.341446191072464,0.5082935094833374,0.37550249695777893,0.48260489106178284,-0.4120911955833435,0.3719671964645386,0.23607869446277618,0.6211897730827332,0.18587739765644073,0.44317159056663513,0.2803179919719696,-0.16292479634284973,0.13108399510383606,-0.6818361878395081,-0.34230831265449524,-0.22848530113697052,0.18176139891147614,-0.21015790104866028,-0.39789879322052,-0.46429818868637085,-0.765140175819397,-0.38806870579719543,0.42680299282073975,-0.11028149724006653,0.7008544206619263,-0.43305039405822754,0.13095839321613312,0.11120200157165527,0.059453800320625305,0.19687439501285553,0.02731199935078621,0.38867390155792236,-2.4646048545837402,-0.1855235993862152,0.06266819685697556,0.28829720616340637,0.04047299921512604,0.10868839919567108,0.46475741267204285,-2.649212121963501,-0.7585195899009705,0.367180198431015,-0.40968000888824463,-0.05280730128288269,-0.05225230008363724,0.16436919569969177,0.21647919714450836,-0.21424120664596558,0.32064908742904663,0.24766409397125244,-0.9074640870094299,0.020798299461603165,-0.5336313843727112,0.5511206984519958,0.2331710010766983,0.12266550213098526,0.037273600697517395,-0.48822999000549316,0.11756250262260437,-0.707686185836792,-0.13265639543533325,-0.22689850628376007,-0.05864650011062622,0.054411400109529495,-0.0036863998975604773,0.6425420045852661,0.43732181191444397,-0.16785649955272675,-1.1202337741851807,0.21688230335712433,0.714070200920105,-1.028934121131897,0.08667469769716263,-0.17946340143680573,-0.1834602952003479,0.03148160129785538,0.020992299541831017,-0.3532961905002594,-0.05008329823613167,-0.014624499715864658,0.6728608012199402,0.057876601815223694,0.45683249831199646,0.3773784935474396,-0.03558729961514473,-0.10776810348033905,0.4403853118419647,0.7073521018028259,-0.19063280522823334,0.6317065954208374,0.19826939702033997,-0.15190279483795166,0.13375289738178253,-0.46186721324920654,-0.004929500166326761,-0.2808448076248169,-0.005450599826872349,0.15896420180797577,0.4928503930568695,0.5911065936088562,-1.032408595085144,0.34378769993782043,0.6951479911804199,0.6384301781654358,0.1410498023033142,0.19044740498065948,0.23213890194892883,-0.471993088722229,0.05135539919137955,0.2415429949760437,0.13501159846782684,-0.14674319326877594,-0.2617534101009369,0.23678860068321228,0.15209120512008667,-0.09979590028524399,0.20244599878787994,0.1603454053401947,0.3918389081954956,0.20301510393619537,0.32190608978271484,-0.5456938147544861,0.0882612019777298,-0.33315509557724,0.11850240081548691,-0.20957699418067932,0.2917751967906952,-0.6687762141227722,0.11795409768819809,-0.02846819907426834,-1.7051830291748047,0.12735700607299805,-0.06892769783735275,-0.0328034982085228,0.09628070145845413,0.03422959893941879,0.4735339879989624,0.3812038004398346,0.307191401720047,-0.7193151712417603,-0.04718879982829094,-1.9480719566345215,-0.763643205165863,-0.14802439510822296,-0.32661840319633484,-0.65483158826828,0.5366989970207214,0.1538638025522232,-1.8517111539840698,0.6294041872024536,0.40254899859428406,-0.15213200449943542,-0.31301620602607727,0.33426418900489807,-0.815390408039093,-0.5700340270996094,-0.043940700590610504,0.11067359894514084,-1.1987193822860718,-0.13888590037822723,0.0027568999212235212,-1.384932041168213,0.5929692983627319,-0.9067546725273132,-3.8234713077545166,-0.04301749914884567,-0.08303949981927872,1.0529714822769165,-0.25859180092811584,-0.15359829366207123,-0.17883770167827606,0.24538829922676086,0.23460650444030762,0.005040499847382307,-0.7364851832389832,-0.6033691167831421,-0.32760530710220337,-0.3710353970527649,0.3450460135936737,0.09678459912538528,0.005464000161737204,0.09958100318908691,-0.9309875965118408,-0.21226829290390015,-0.0007943999953567982,-0.12682029604911804,0.4776298999786377,-0.5141952037811279,-0.3301922082901001,0.342978298664093,0.024525899440050125,0.10819730162620544,-0.18641069531440735,0.6672024130821228,-2.8959760665893555,-0.257862389087677,-1.026666522026062,1.3397266864776611,1.1437803506851196,2.035646915435791,-0.4730617105960846,-0.6869884133338928,-1.1959136724472046,-0.22989289462566376,-0.5820249915122986,-2.5769846439361572,-0.055250100791454315,0.34315189719200134,0.18655230104923248,-0.6951081156730652,0.18626730144023895,-2.6771745681762695,0.7168539762496948,-1.0804500579833984,-0.9879763126373291,0.07227569818496704,0.9725983142852783,0.03300749883055687,-0.12232500314712524,0.16650860011577606,-0.04639219865202904,0.5075843930244446,0.5437510013580322,-0.5721203088760376,-0.23602169752120972,0.5562528967857361,-0.18089529871940613,-0.07536719739437103,-0.1377073973417282,-0.2988494038581848,0.6164904236793518,0.022787900641560555,-2.2950336933135986,-0.16845400631427765,0.6736901998519897,-0.4564085900783539,0.8053699731826782,0.03331749886274338,-0.6465235948562622,0.1511504054069519,0.12784619629383087,-0.0735073983669281,0.3249363899230957,0.25592219829559326,-0.7120041847229004,-0.3267773985862732,0.059248100966215134,-0.05272730067372322,-0.32173168659210205,0.7142328023910522,0.15653319656848907,0.6330817937850952,0.3708016872406006,0.6858307719230652,0.34450170397758484,-0.22575829923152924,-0.33649560809135437,0.05906900018453598,0.30476778745651245,0.1815786063671112,0.09045880287885666,-0.9168019890785217,0.25669920444488525,-0.5309426784515381,-0.16889870166778564,0.21735160052776337,-0.20365409553050995,0.18829010426998138,0.30188068747520447,0.2399791032075882,-0.14688830077648163,-0.3514440059661865,-1.8792848587036133,0.17700360715389252,-0.22182059288024902,0.475750595331192,-0.08169160038232803,0.6477310061454773,-0.5061984062194824,-3.059476137161255,0.4286907911300659,0.395123690366745,0.3931730091571808,0.2117130011320114,0.21110980212688446,0.27199798822402954,0.1127903014421463,-0.10654450207948685,-0.35196998715400696,-0.24819320440292358,-0.09192410111427307,-0.5588380098342896,0.33054620027542114,0.2017085999250412,0.46303319931030273,0.4028221070766449,0.11664160341024399,-0.05831269919872284,-0.7905521988868713,-0.7545081973075867,0.32151541113853455,0.3124507963657379,-0.017832599580287933,-0.1374845951795578,-0.009701499715447426,-0.2901099920272827,-0.07554949820041656,0.2891373932361603,1.0692970752716064,0.08747679740190506,0.32657119631767273,0.4671846926212311,-0.021413400769233704,-0.5731192827224731,-0.4480713903903961,-0.2916845977306366,-1.0644820928573608,-0.8516817092895508,0.4839957058429718,-0.17148810625076294,-0.1549248993396759,0.2477906048297882,-0.14115239679813385,-0.24754829704761505,0.32063359022140503,0.0449972003698349,0.0423445999622345,-0.16992419958114624,-0.34268859028816223,-0.9388937950134277,-0.14878760278224945,-0.29620158672332764,-0.416960209608078,-0.3149062991142273,-0.10753230005502701,0.4325490891933441,0.15416760742664337,0.2782388925552368,-0.7753621935844421,0.17615720629692078,0.14839430153369904,-0.35709840059280396,-0.03787669911980629,0.3269534111022949,-0.06661800295114517,0.11231929808855057,0.23622359335422516,0.45427820086479187,0.16636690497398376,0.8614091873168945,-0.3419663906097412,0.24201840162277222,0.09146899729967117,0.24578499794006348,-0.11978349834680557,0.3751637041568756,-0.5937240123748779,0.04184829816222191,0.012550200335681438,0.3692426085472107,0.36305341124534607,0.09248650074005127,0.42883020639419556,0.4287756085395813,0.19986559450626373,0.19898399710655212,-0.4267035126686096,0.5357891917228699,-0.21778090298175812,-0.48824599385261536,0.2003059983253479,0.30283379554748535,0.058920301496982574,-0.7768622040748596,0.9542449712753296,0.6639420986175537,0.1368190050125122,0.24913570284843445,-0.6036527156829834,0.19618810713291168,-0.23112709820270538,0.07304000109434128,0.2854715883731842,0.28845250606536865,-0.27824118733406067],"b":[0.7174856066703796,-0.2347548007965088,0.2435712069272995,-0.029445599764585495,-0.41300898790359497,-0.09296619892120361,0.1607394963502884,0.09585870057344437,-0.6679698824882507,0.42151838541030884,0.609036386013031,0.423383504152298,-0.3232099115848541,0.1590311974287033,-0.13153070211410522,-0.33220788836479187,0.33363839983940125,-0.26710250973701477,1.5388458967208862,-0.06392160058021545,0.24706879258155823,0.8418787121772766,-0.6686062216758728,0.13562420010566711]},{"in":24,"out":3,"W":[1.1672765016555786,-1.1573926210403442,0.20934319496154785,0.4909164011478424,-0.985461413860321,2.443718433380127,0.6592674255371094,-0.21459649503231049,0.24377159774303436,-1.4022884368896484,0.3398999869823456,3.3927950859069824,-1.0198498964309692,0.032695598900318146,1.123666524887085,0.6332269906997681,-0.3650099039077759,0.2561669945716858,0.3021683990955353,-0.21731629967689514,2.4001717567443848,1.3455339670181274,-0.9792693853378296,-0.7102581858634949,-0.5517982244491577,0.39280611276626587,0.7986202836036682,-0.4971702992916107,0.8430833220481873,1.07476007938385,-0.2625204026699066,0.6931217908859253,-0.5100933909416199,0.24484659731388092,0.021477999165654182,-0.5859470963478088,0.5031597018241882,0.34077998995780945,-1.8038029670715332,0.25571781396865845,-0.7485468983650208,0.861491322517395,-1.2486262321472168,0.43518298864364624,1.4205001592636108,-0.9664636254310608,0.962300181388855,-0.0979572981595993,-0.445345014333725,0.2745603919029236,-1.6735734939575195,0.9741001129150391,-0.4909217059612274,0.43964260816574097,0.5336781740188599,0.37424179911613464,-4.861672878265381,-0.7708845734596252,0.638938307762146,0.17789170145988464,-1.1468383073806763,1.4101890325546265,0.6851329803466797,-0.28843000531196594,-0.08096890151500702,-2.370722532272339,-0.7808197736740112,0.07106669992208481,-0.04941749945282936,0.668333888053894,-0.8345643877983093,1.1698373556137085],"b":[0.7554962038993835,0.09921859949827194,-0.3946034014225006]}]},"thresholds":{"vessel":0.825,"glare":0.6},"loops":{"min_area_px":50,"min_height_px":24},"focus":{"mean":[-4.972360302497794,-0.8802627303375217,-0.28766498972692145,-9.632873555652441,0.039520572148475895,0.011388812069813181,0.9403896706436209,-5.485515301065509],"scale":[0.8250812379625264,0.6351344522142989,0.24588551624963045,1.432266916625148,0.021771770740463242,0.021971561263392773,0.028884305949878182,0.7521340374988789],"final":"identity","layers":[{"in":8,"out":16,"W":[-0.1101701,0.0937148,0.1218111,-0.2031284,-0.0502078,0.0465739,0.0551866,0.39667,0.5264996,-0.3065791,0.2682471,-0.122221,-0.0433953,0.6536956,-0.3418776,-0.2665052,-0.6101284,0.2452253,0.396564,0.249452,0.2815779,0.2158849,0.1013587,0.1533591,-0.2452551,0.0134008,-0.2131702,0.3840144,-0.0734178,-0.1420875,-0.1666842,0.385953,-0.1666321,-0.0193654,-0.3630633,-0.0041863,-0.0732421,0.0268469,0.5824392,0.0548612,-0.0093677,-0.1905253,0.3393878,-0.5033228,0.069885,0.1157916,-0.22008,-0.2557024,0.0527683,-0.0379486,0.0473607,0.0253623,0.5624874,-0.2902503,-0.2919271,-0.2728814,0.083651,-0.2412956,-0.1238396,-0.1047327,-0.2917422,-0.1607497,0.2123893,-0.3166588,-0.0769438,0.0375984,0.1912502,-0.2010391,0.5264894,-0.2412534,0.3349697,0.1243099,0.3280152,0.2879499,0.0866069,-0.3472844,-0.0579987,-0.3382461,-0.2968776,-0.5044086,-0.1751163,-0.089799,-0.2692361,0.0115482,-0.128895,-0.0714644,0.224696,-0.3469809,-0.0165162,0.3041217,-0.1602705,0.0764791,-0.4936733,0.3383744,-0.1744866,-0.1319519,-0.0881451,-0.5024356,0.3956658,-0.496331,-0.1050267,-0.084191,0.2639241,0.5201719,-0.0533867,0.1047639,0.1947944,0.2298538,-0.269571,0.2592596,-0.0391509,0.2175697,0.4009145,-0.2272079,0.2747618,-0.2847383,0.5212333,0.0504265,0.386739,0.2507603,0.1276203,-0.1646438,0.3744449,-0.0035622,-0.1297756,0.316116,-0.3965355,-0.0326865],"b":[0.301006,-0.3418792,0.0032741,-0.2283222,-0.272284,-0.3473129,-0.0141962,0.0989015,-0.0295336,0.3731214,0.0688869,-0.1442182,0.5406961,-0.1857572,-0.1373264,0.4364345]},{"in":16,"out":1,"W":[0.5060043,0.0975353,-0.3748853,0.3354259,0.4221783,0.4447063,-0.46116,0.3370527,-0.2777042,0.3463531,-0.3691423,0.3391152,0.2251199,-0.0679661,-0.0078387,-0.4433884],"b":[0.3216695]}]},"width":{"a":0.9512459580839923,"b":-0.010711163472995262,"c":1.3357841831028814,"d":0.48333514226047536,"sd0":0.2,"sd1":0.6690588785124908,"units":"full-resolution pixels"},"quality":{"max_blur_px":2,"warn_blur_px":1.25,"max_glare_frac":0.15,"curve":[{"blur_lo":0,"blur_hi":1,"n":92,"recall":0.9190864389233954,"width_err":0.12146325315883263},{"blur_lo":1,"blur_hi":1.5,"n":68,"recall":0.859751400560224,"width_err":0.15252080385344113},{"blur_lo":1.5,"blur_hi":2,"n":31,"recall":0.8853942652329749,"width_err":0.22925543011053323},{"blur_lo":2,"blur_hi":2.5,"n":39,"recall":0.8205229955229953,"width_err":0.38670310146725073},{"blur_lo":2.5,"blur_hi":3,"n":21,"recall":0.7511715797430083,"width_err":0.4149885869402951},{"blur_lo":3,"blur_hi":3.5,"n":14,"recall":0.740079365079365,"width_err":0.7107875910563258},{"blur_lo":3.5,"blur_hi":4,"n":19,"recall":0.7199248120300751,"width_err":0.531575133388522},{"blur_lo":4,"blur_hi":5,"n":23,"recall":0.6199102829537612,"width_err":0.5129796180821584},{"blur_lo":5,"blur_hi":6,"n":14,"recall":0.6704081632653062,"width_err":0.6531512757690539},{"blur_lo":6,"blur_hi":8,"n":13,"recall":0.4846764346764347,"width_err":0.5232641860940737},{"blur_lo":8,"blur_hi":12,"n":5,"recall":0.3119047619047619,"width_err":0.6030274816119581}]},"change":{"match_tol_px":12,"features":["fwhm_ratio","deconv_ratio","area_ratio","depth_ratio","abs_fwhm_ratio","abs_deconv_ratio","blur_mean","blur_ratio","log_width","points"],"net":{"mean":[0.016020839272928546,-0.0015560102257371827,0.005343173899131025,-0.007275708521414657,0.13669794934701515,0.25271887601030424,2.019568769342141,0.04741102782708361,2.0371998176704027,4.3261295865302065],"scale":[0.20697250661723077,0.397134310725259,0.357690178063223,0.30636932542064044,0.15623045935652105,0.3063515164498744,0.6404041383531887,0.3695119276821129,0.3216594218176973,0.6446249819143618],"final":"logistic","layers":[{"in":10,"out":1,"W":[0.5195728,0.1038539,-0.0302493,0.069737,0.9042228,0.4192583,-0.2847758,0.073268,-0.1838361,0.5740849],"b":[-1.0672972]}]},"effect":{"w":[0.5172864,0.0918801,0.0068125,0.0847395,0.1146435,0.0734573,-0.0386629,0.0455318,0.0923426,0.0063112],"b":-0.1416104},"p_threshold":0.45,"min_rel":0,"train_loops":609,"train_changed":179},"training":{"data":"physics-simulated frames from sims/capsim (si/train/gen.py)","train_frames":339,"note":"No real finger images used. Widths are calibrated in working pixels; the app converts with the user's µm/px."}});
+</script>
+</body>
+</html>

@@ -1,10 +1,11 @@
 """Train Captrail Sentinel on physics-simulated frames and export one JSON model for the browser.
 
   python si/train/train.py pixel  DATA OUT_DIR      # 1. pixel network (skin / capillary / glare)
-  python si/train/train.py heads  DATA OUT_DIR      # 2. focus, width-calibration and change-noise models
-  python si/train/train.py eval   DATA OUT_DIR      # 3. test-set metrics (runs the website's own JS)
+  python si/train/train.py heads  DATA OUT_DIR      # 2. focus and width-calibration models
+  python si/train/train.py change BURSTS OUT_DIR    # 3. change networks: one capture per visit, and a burst of captures
+  python si/train/train.py eval   DATA OUT_DIR      # 4. test-set metrics (runs the website's own JS)
 
-DATA comes from gen.py. OUT_DIR gets sentinel-v1.json (the model) and metrics.json.
+DATA comes from gen.py, BURSTS from gen_bursts.py. OUT_DIR gets sentinel-v1.json (the model) and metrics.json.
 Only synthetic frames are used. Test frames and pairs are never seen in training."""
 from __future__ import annotations
 
@@ -16,8 +17,8 @@ from pathlib import Path
 
 import numpy as np
 from sklearn.metrics import confusion_matrix
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import cross_val_predict
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.model_selection import GroupKFold, cross_val_predict
 from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.preprocessing import StandardScaler
 
@@ -25,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import features as FT  # noqa: E402
 
-SHAPES = ["bushy", "crossing", "hairpin", "tortuous"]
+MAX_BLUR = 2.0        # working px (sigma). Beyond it a scan is sent back: RETAKE
 
 
 def frames(data, split):
@@ -87,7 +88,7 @@ def pixel(data, out):
             f1s.append((2 * tp / max(2 * tp + fp + fn, 1), float(th)))
         best[name] = max(f1s)
         print(name, "val F1 %.3f at threshold %.3f" % best[name])
-    model = dict(name="captrail-sentinel", version="1.0.0", features=FT.FEATURE_NAMES, classes=["skin", "capillary", "glare"],
+    model = dict(name="captrail-sentinel", version="1.1.0", features=FT.FEATURE_NAMES, classes=["skin", "capillary", "glare"],
                  pixel=export_mlp(clf, sc, "softmax"),
                  thresholds=dict(vessel=round(best["vessel"][1], 3), glare=round(best["glare"][1], 3)),
                  loops=dict(min_area_px=50, min_height_px=24))
@@ -143,8 +144,8 @@ def heads(data, out):
     Wm, Wt, B = [], [], []
     for r in recs:
         for l, t in match(r):
-            # calibrate only where the profile carries width information (blur below ~2.5 working px)
-            if t["limb"] is not None and l["fwhm"] is not None and r["sigma_px"] < 2.5:
+            # calibrate only where the profile carries width information (blur below the RETAKE limit)
+            if t["limb"] is not None and l["fwhm"] is not None and r["sigma_px"] < MAX_BLUR:
                 Wm.append(l["fwhm"]); Wt.append(t["limb"] * 2); B.append(blur_pred[r["name"]] * 2)   # full-resolution pixels
     Wm, Wt, B = map(np.array, (Wm, Wt, B))
     def design(fw, bl):
@@ -172,8 +173,8 @@ def heads(data, out):
         s = rows[(rows[:, 0] >= lo) & (rows[:, 0] < hi)]
         if len(s):
             curve.append(dict(blur_lo=float(lo), blur_hi=float(hi), n=int(len(s)), recall=float(s[:, 1].mean()), width_err=float(np.median(s[:, 2]))))
-    # width information is lost beyond ~2.5 working px of blur (profile vs truth correlation falls from 0.75 to 0.3)
-    max_blur, warn_blur = 2.5, 1.75
+    # past this blur the width error on training frames passes about 20%, little better than guessing the median width
+    max_blur, warn_blur = MAX_BLUR, 1.25
     print("quality curve", json.dumps(curve), "-> max_blur", max_blur, "warn", warn_blur)
     model.update(
         focus=export_mlp(reg, sg, "identity"),
@@ -185,34 +186,81 @@ def heads(data, out):
                       note="No real finger images used. Widths are calibrated in working pixels; the app converts with the user's µm/px."),
     )
     (out / "sentinel-v1.json").write_text(json.dumps(model, separators=(",", ":")))
-    # change noise: unchanged loops scanned twice (training pairs only) -> SD of the paired log width ratio vs blur
-    subprocess.run(["node", str(HERE / "pairs.mjs"), str(out / "sentinel-v1.json"), str(data), str(out / "pairs_train.jsonl"), "pairs_train"], check=True)
-    X, y = [], []
-    for p in (json.loads(l) for l in (out / "pairs_train.jsonl").read_text().splitlines()):
-        if "RETAKE" in p["quality"]:
-            continue                                               # the tracker only runs on scans that pass the check
-        for mt in p["matches"]:
-            if mt["truth_i"] is None:
-                continue
-            X.append(mt["x"]); y.append(int(abs(p["factors"][mt["truth_i"]] - 1) > 0.01))
-    X, y = np.array(X), np.array(y)
+    print("wrote", out / "sentinel-v1.json")
+
+
+MODES = ("single", "best", "burst3", "burst5")
+
+
+def run_bursts(model_path, data, split, out):
+    """Two node processes, one half of the visits each."""
+    parts = [out / f"{split}.{i}.jsonl" for i in range(2)]
+    ps = [subprocess.Popen(["node", str(HERE / "bursts.mjs"), str(model_path), str(data), split, str(p), f"{i}/2"]) for i, p in enumerate(parts)]
+    if any(p.wait() for p in ps):
+        raise SystemExit("bursts.mjs failed")
+    return [json.loads(l) for p in parts for l in p.read_text().splitlines()]
+
+
+def fit_change(visits, mode):
+    """Logistic change network on ten paired measurements. The threshold comes from out-of-fold scores, with whole
+    visits held out together, at 90% specificity or better."""
+    X, y, g, f = [], [], [], []
+    for i, v in enumerate(visits):
+        for m in (v["modes"][mode] or {}).get("matches", []):
+            X.append(m["x"]); y.append(m["y"]); g.append(i); f.append(np.log(m["factor"]))
+    X, y, g, f = np.array(X), np.array(y), np.array(g), np.array(f)
     sc = StandardScaler().fit(X)
     lr = LogisticRegression(C=0.5, max_iter=2000)
-    # threshold from out-of-fold probabilities, so it is not tuned on the same loops it was fitted to
-    oof = cross_val_predict(lr, sc.transform(X), y, cv=5, method="predict_proba")[:, 1]
-    best = None
-    for t in np.arange(0.2, 0.9, 0.01):
-        spec, sens = (oof[y == 0] < t).mean(), (oof[y == 1] >= t).mean()
-        if spec >= 0.90 and (best is None or sens > best[1]):
-            best = (float(t), float(sens), float(spec))
+    oof = cross_val_predict(lr, sc.transform(X), y, groups=g, cv=GroupKFold(5), method="predict_proba")[:, 1]
+    t = min((t for t in np.arange(0.1, 0.95, 0.01) if (oof[y == 0] < t).mean() >= 0.90), default=0.5)
     lr.fit(sc.transform(X), y)
-    print("change detector: %d loops (%d changed); CV threshold %.2f -> sens %.2f spec %.2f; coefs %s"
-          % (len(y), y.sum(), *best, np.round(lr.coef_[0], 2).tolist()))
-    net = dict(mean=sc.mean_.tolist(), scale=sc.scale_.tolist(), final="logistic",
-               layers=[{"in": X.shape[1], "out": 1, "W": lr.coef_[0].round(7).tolist(), "b": [round(float(lr.intercept_[0]), 7)]}])
-    model["change"].update(net=net, p_threshold=round(best[0], 3), min_rel=0.15, train_loops=int(len(y)), train_changed=int(y.sum()))
-    (out / "sentinel-v1.json").write_text(json.dumps(model, separators=(",", ":")))
-    print("wrote", out / "sentinel-v1.json", (out / "sentinel-v1.json").stat().st_size, "bytes")
+    rd = Ridge(alpha=1.0).fit(sc.transform(X), f)                       # how large the change is, for display
+    w = rd.coef_ / sc.scale_
+    effect = dict(w=w.round(7).tolist(), b=round(float(rd.intercept_ - w @ sc.mean_), 7))
+    print(f"change[{mode}]: {len(y)} loops, {y.sum()} changed, threshold {t:.2f} -> CV sens {(oof[y == 1] >= t).mean():.2f} spec {(oof[y == 0] < t).mean():.2f}")
+    return dict(net=dict(mean=sc.mean_.tolist(), scale=sc.scale_.tolist(), final="logistic",
+                         layers=[{"in": X.shape[1], "out": 1, "W": lr.coef_[0].round(7).tolist(), "b": [round(float(lr.intercept_[0]), 7)]}]),
+                effect=effect, p_threshold=round(float(t), 3), min_rel=0.0, train_loops=int(len(y)), train_changed=int(y.sum()))
+
+
+def score(net, x):
+    n = net["net"]
+    z = (np.array(x) - n["mean"]) / n["scale"]
+    return float(1 / (1 + np.exp(-(z @ np.array(n["layers"][0]["W"]) + n["layers"][0]["b"][0]))))
+
+
+def change_metrics(visits, mode, net):
+    """Sensitivity and specificity on unseen visits, 95% intervals from resampling whole visits, and the trade-off curve."""
+    rows = [[(score(net, m["x"]), True, m["y"]) for m in v["modes"][mode]["matches"]] for v in visits if v["modes"][mode]]
+    def at(rs, t):
+        p = np.array([(q >= t and big, y) for r in rs for q, big, y in r], dtype=float)
+        pos, neg = p[p[:, 1] == 1, 0], p[p[:, 1] == 0, 0]
+        return (pos.mean() if len(pos) else np.nan), (1 - neg.mean() if len(neg) else np.nan)
+    sens, spec = at(rows, net["p_threshold"])
+    rng = np.random.default_rng(0)
+    bs = np.array([at([rows[i] for i in rng.integers(0, len(rows), len(rows))], net["p_threshold"]) for _ in range(1000)])
+    lo, hi = np.nanpercentile(bs, 2.5, axis=0), np.nanpercentile(bs, 97.5, axis=0)
+    curve = [[round(float(1 - at(rows, t)[1]), 4), round(float(at(rows, t)[0]), 4)] for t in np.arange(0.0, 1.001, 0.02)]
+    flat = [y for r in rows for _, _, y in r]
+    reg = np.array([v["modes"][mode]["regErrPx"] for v in visits if v["modes"][mode]])
+    return dict(visits_total=len(visits), visits_passing_check=len(rows), changed_loops=int(sum(flat)), unchanged_loops=int(len(flat) - sum(flat)),
+                sensitivity=float(sens), sensitivity_ci95=[float(lo[0]), float(hi[0])], specificity=float(spec), specificity_ci95=[float(lo[1]), float(hi[1])],
+                registration_median_err_px=float(np.median(reg)), registration_within_3px=float(np.mean(reg <= 3)), curve=curve)
+
+
+def change(data, out):
+    out = Path(out)
+    path = out / "sentinel-v1.json"
+    model = json.loads(path.read_text())
+    tr = run_bursts(path, data, "bursts_train", out)
+    nets = {m: fit_change(tr, m) for m in MODES}
+    model["change"] = dict(match_tol_px=12, features=model["change"]["features"], **nets["best"])     # best cross-validated sensitivity on the training visits
+    path.write_text(json.dumps(model, separators=(",", ":")))
+    te = run_bursts(path, data, "bursts_test", out)          # matching does not depend on the networks; scores are recomputed below
+    res = {m: change_metrics(te, m, nets[m]) for m in MODES}
+    (out / "change.json").write_text(json.dumps(res, indent=1))
+    for m in MODES:
+        print(m, {k: v for k, v in res[m].items() if k != "curve"})
 
 
 def evaluate(data, out):
@@ -253,28 +301,7 @@ def evaluate(data, out):
                  width_median_abs_rel_err=float(np.median(np.abs(err))), width_bias=float(np.median(err)),
                  width_ci95_coverage=float(np.mean(cover)), n_widths=int(len(err)),
                  )
-    # change tracking on the 60 held-out pairs
-    subprocess.run(["node", str(HERE / "pairs.mjs"), str(out / "sentinel-v1.json"), str(data), str(out / "pairs.jsonl")], check=True)
-    P = [json.loads(l) for l in (out / "pairs.jsonl").read_text().splitlines()]
-    reg_err = [np.hypot(p["reg"]["dx"] - p["shift"][0], p["reg"]["dy"] - p["shift"][1]) for p in P]  # all pairs
-    ch_tp = ch_fn = ch_fp = ch_tn = 0
-    P_all = P
-    P = [p for p in P if "RETAKE" not in p["quality"]]          # the tracker is only used on scans that pass the check
-    for p in P:
-        for mt in p["matches"]:
-            f = p["factors"][mt["truth_i"]] if mt["truth_i"] is not None else None
-            if f is None:
-                continue
-            changed = abs(f - 1) > 0.01
-            if changed and mt["flag"]: ch_tp += 1
-            elif changed: ch_fn += 1
-            elif mt["flag"]: ch_fp += 1
-            else: ch_tn += 1
-    change = dict(pairs=len(P_all), pairs_passing_check=len(P), registration_median_err_px=float(np.median(reg_err)), registration_within_3px=float(np.mean(np.array(reg_err) <= 3)),
-                  sensitivity=ch_tp / max(ch_tp + ch_fn, 1), specificity=ch_tn / max(ch_tn + ch_fp, 1),
-                  changed_loops=ch_tp + ch_fn, unchanged_loops=ch_tn + ch_fp,
-                  matched_fraction=float(np.mean([p["matched_true"] / max(p["n_true"], 1) for p in P])))
-    ms = None
+    change = json.loads((out / "change.json").read_text())
     metrics = dict(model=model["name"] + " " + model["version"], data="synthetic test set, never used in training", test_frames=len(recs),
                    segmentation=seg, focus=focus, quality_gate=gate, loops=loops, change=change,
                    caveat="All numbers are on physics-simulated frames with exact truth. Accuracy on real fingers is not established.")
@@ -284,4 +311,4 @@ def evaluate(data, out):
 
 if __name__ == "__main__":
     step, data, out = sys.argv[1:4]
-    dict(pixel=pixel, heads=heads, eval=evaluate)[step](data, out)
+    dict(pixel=pixel, heads=heads, change=change, eval=evaluate)[step](data, out)

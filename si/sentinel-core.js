@@ -359,22 +359,34 @@ export function profileWidth(loop, full) {
   return { fwhm: median(widths), depth: median(depths), n: widths.length };
 }
 
-/* Paired measurements for one loop: the same limb points measured in both visits (B shifted by the
+/* Paired measurements for one loop: the same limb points measured in both visits (each frame shifted by its own
    registration), so differences in which pixels were segmented cannot masquerade as a change.
+   A visit is a list of frames { full, dx, dy, blur }: one capture, or a burst of captures of the same finger.
+   At each point the median over the burst is taken first, which removes capture noise (sensor, focus, JPEG).
    Returns medians over points of log(B/A) for FWHM, blur-deconvolved FWHM, integrated absorption and depth. */
-export function pairedRatios(loopA, fullA, fullB, dxFull, dyFull, blurA, blurB) {
-  const prof = new Float64Array(Math.round(28 * fullA.k) + 2), f = [], dc = [], ar = [], dp = [];
+export function pairedRatios(loopA, visitA, visitB) {
+  const k = visitA[0].full.k, prof = new Float64Array(Math.round(28 * k) + 2), f = [], dc = [], ar = [], dp = [], wa = [];
   const dec = (w, s) => Math.sqrt(Math.max(w * w - (2.355 * s) ** 2, (0.25 * w) ** 2));
-  let wa = [];
-  for (const [X, Y, nx, ny] of limbPoints(loopA, fullA.k)) {
-    const a = fwhmAt(fullA, X, Y, nx, ny, prof); if (!(a.w === a.w) || !(a.area > 0)) continue;
-    const b = fwhmAt(fullB, X + dxFull, Y + dyFull, nx, ny, prof); if (!(b.w === b.w) || !(b.area > 0)) continue;
-    f.push(Math.log(b.w / a.w)); dc.push(Math.log(dec(b.w, blurB) / dec(a.w, blurA)));
-    ar.push(Math.log(b.area / a.area)); dp.push(Math.log(b.depth / a.depth)); wa.push(a.w);
+  const at1 = (visit, X, Y, nx, ny) => {
+    const w = [], d = [], a = [], h = [];
+    for (const fr of visit) {
+      const r = fwhmAt(fr.full, X + fr.dx, Y + fr.dy, nx, ny, prof);
+      if (!(r.w === r.w) || !(r.area > 0)) continue;
+      w.push(Math.log(r.w)); d.push(Math.log(dec(r.w, fr.blur))); a.push(Math.log(r.area)); h.push(Math.log(r.depth));
+    }
+    return w.length * 2 >= visit.length ? [mid(w), mid(d), mid(a), mid(h)] : null;   // most of the burst must see the vessel here
+  };
+  for (const [X, Y, nx, ny] of limbPoints(loopA, k)) {
+    const a = at1(visitA, X, Y, nx, ny); if (!a) continue;
+    const b = at1(visitB, X, Y, nx, ny); if (!b) continue;
+    f.push(b[0] - a[0]); dc.push(b[1] - a[1]); ar.push(b[2] - a[2]); dp.push(b[3] - a[3]); wa.push(Math.exp(a[0]));
   }
   if (f.length < 3) return null;
   return { f: median(f), dec: median(dc), area: median(ar), depth: median(dp), wA: median(wa), n: f.length };
 }
+
+// median that averages the two middle values, so an even-sized burst is not biased
+const mid = a => { const b = a.slice().sort((p, q) => p - q), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 
 // true lumen width (full-res px) ≈ a + b·fwhm + c·blur + d·sqrt(max(fwhm² − (2.355·blur)², 0)), fitted on simulations.
 // The residual SD grows with blur, which gives each width its error bar.
@@ -484,9 +496,23 @@ export function changeFeatures(pr, sh, blurA, blurB) {
   return [f, dc, pr.area - sh.area, pr.depth - sh.depth, Math.abs(f), Math.abs(dc), (blurA + blurB) / 2, Math.log(blurB / blurA), Math.log(pr.wA), Math.log(pr.n)];
 }
 
-export function compare(model, A, B, opts = {}) {
+/* A and B are analyses of one scan each, or arrays of analyses from a burst (several captures in one visit).
+   With a burst, the sharpest capture that passes the scan check stands for the visit. opts.combine instead takes the
+   median over the whole burst at every point. We tested that and it did not help (see si/README.md), so the page
+   does not use it; train/bursts.mjs does, to keep the experiment repeatable. */
+export function pickBurst(frames) {
+  const ok = frames.filter(r => r.quality.verdict !== 'RETAKE'), use = ok.length ? ok : frames;
+  return use.slice().sort((p, q) => p.quality.blurPx - q.quality.blurPx);
+}
+
+export function compare(model, visitA, visitB, opts = {}) {
+  const cut = v => (opts.combine ? v : v.slice(0, 1));
+  const As = cut(pickBurst([].concat(visitA))), Bs = cut(pickBurst([].concat(visitB))), A = As[0], B = Bs[0], change = model.change;
   const { w, h } = A.img;
   const reg = register(A.maps.pV, B.maps.pV, w, h);
+  const k = A.img.k, toFrame = (r, g) => ({ full: r.full, dx: g.dx * k, dy: g.dy * k, blur: r.quality.blurPx * k });
+  const inA = As.map((r, i) => toFrame(r, i ? register(A.maps.pV, r.maps.pV, w, h) : { dx: 0, dy: 0 }));
+  const inB = Bs.map((r, i) => toFrame(r, i ? register(A.maps.pV, r.maps.pV, w, h) : reg));
   const tol = opts.matchTolPx ?? model.change.match_tol_px;
   const pairs = [];
   for (const a of A.loops) for (const b of B.loops) {
@@ -495,29 +521,31 @@ export function compare(model, A, B, opts = {}) {
   }
   pairs.sort((p, q) => p[0] - q[0]);
   const usedA = new Set(), usedB = new Set(), raw = [];
-  const blurA = A.quality.blurPx * A.img.k, blurB = B.quality.blurPx * B.img.k;
+  const blurA = mid(inA.map(f => f.blur)), blurB = mid(inB.map(f => f.blur));
   for (const [d, a, b] of pairs) {
     if (usedA.has(a) || usedB.has(b)) continue;
     if (!(a.widthUm > 0) || !(b.widthUm > 0)) continue;           // no reliable width on one side: not compared
     usedA.add(a); usedB.add(b);
-    const pr = pairedRatios(a, A.full, B.full, reg.dx * A.img.k, reg.dy * A.img.k, blurA, blurB);
+    const pr = pairedRatios(a, inA, inB);
     if (pr) raw.push({ a, b, d, pr });
   }
   // Focus, lighting, oil and finger pressure shift every loop in a frame together between visits. Most loops do not
   // change, so the median ratio across the frame is that shared shift; it is removed before judging each loop.
-  const med = key => (raw.length >= 4 ? median(raw.map(r => r.pr[key])) : 0);
+  const med = key => (raw.length >= 4 ? mid(raw.map(r => r.pr[key])) : 0);
   const shared = { f: med('f'), dec: med('dec'), area: med('area'), depth: med('depth') };
   const matches = [];
   for (const { a, b, d, pr } of raw) {
     const x = changeFeatures(pr, shared, blurA, blurB);
-    const p = mlp(model.change.net, x)[0];
-    const lr = pr.dec - shared.dec, rel = Math.exp(lr) - 1;
-    const flag = p >= model.change.p_threshold && Math.abs(rel) >= model.change.min_rel;
+    const p = mlp(change.net, x)[0];
+    // size of the change: a linear estimate of log(width after / width before), trained on simulated visits
+    const e = change.effect, lr = e ? e.b + x.reduce((t, v, i) => t + v * e.w[i], 0) : pr.dec - shared.dec, rel = Math.exp(lr) - 1;
+    const flag = p >= change.p_threshold && Math.abs(rel) >= change.min_rel;
     matches.push({ a, b, dist: d, p, x, deltaUm: a.widthUm * rel, rel, flag: flag ? (lr > 0 ? 'wider' : 'narrower') : null });
   }
+  matches.sort((p, q) => p.a.apex[0] - q.a.apex[0]);                // left to right, as they appear
   // loops present in only one session, ignoring those that fall outside the shared field of view
   const inside = (x, y, m = 8) => x >= m && y >= m && x < w - m && y < h - m;
   const lost = A.loops.filter(a => !usedA.has(a) && inside(a.apex[0] + reg.dx, a.apex[1] + reg.dy));
   const gained = B.loops.filter(b => !usedB.has(b) && inside(b.apex[0] - reg.dx, b.apex[1] - reg.dy));
-  return { reg, matches, lost, gained, shared, flagged: matches.filter(m => m.flag).length };
+  return { reg, matches, lost, gained, shared, frames: [As.length, Bs.length], flagged: matches.filter(m => m.flag).length };
 }

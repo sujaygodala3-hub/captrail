@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://captrail-app.vercel.app"><img src="https://img.shields.io/badge/live%20site-captrail--app.vercel.app-B5171F?style=for-the-badge" alt="Live site"></a>
+  <a href="https://captrail-app.vercel.app/sentinel.html"><img src="https://img.shields.io/badge/try%20it-Sentinel%20AI-17110F?style=for-the-badge" alt="Sentinel AI"></a>
   <a href="https://captrail-app.vercel.app/scan.html"><img src="https://img.shields.io/badge/try%20it-microscope%20app-17110F?style=for-the-badge" alt="Microscope app"></a>
   <a href="https://captrail-app.vercel.app/build.html"><img src="https://img.shields.io/badge/build%20it-guide-D2454F?style=for-the-badge" alt="Build guide"></a>
 </p>
@@ -14,7 +15,32 @@
 
 <p align="center"><a href="https://captrail-app.vercel.app"><img src="docs/screenshots/landing.jpg" alt="The Captrail landing page" width="900"></a></p>
 
-## How it works
+## Sentinel: our Presidential SI Challenge entry
+
+<p align="center"><a href="https://captrail-app.vercel.app/sentinel.html"><img src="docs/screenshots/sentinel.jpg" alt="The Sentinel page mapping capillary loops with widths and error bars" width="900"></a></p>
+
+**[Sentinel](https://captrail-app.vercel.app/sentinel.html) is on-device AI that makes a $32 microscope's scans trustworthy.** It does three jobs in the browser, and no image leaves the device:
+
+1. **Scan Check** rejects blurry and glare-covered scans and says how to fix them.
+2. **Loop Map** outlines every capillary loop and measures its width with a 95% error bar.
+3. **Change Tracker** lines up two visits and flags the loops that really changed.
+
+<!-- sentinel-results -->
+| Tested on 120 simulated scans and 100 pairs of visits it never saw | Result |
+| --- | --- |
+| Loops found | 87% |
+| Width error, median | 14% |
+| True widths inside the 95% error bar | 98% |
+| Scan Check agrees with the truth | 90% |
+| Changed loops caught (width changed by 23% or more) | 56% |
+| Unchanged loops left alone | 95% |
+<!-- /sentinel-results -->
+
+**These are simulated scans with exact answers, not real fingers.** Accuracy on real fingers is not established yet. Sentinel does not diagnose anything. Methods, limits and how to reproduce every number: [`si/README.md`](si/README.md).
+
+**What is new and what came before.** Captrail, the microscope rig, its web app and the core physics simulator were built in October 2026 for the Congressional App Challenge. Sentinel (`sentinel.html`, `sw.js` and everything in `si/`) was built in December 2026 for the Presidential SI Challenge. The git history shows the dates.
+
+## How the microscope works
 
 1. **Rest a finger** in the 3D-printed cradle. It clicks onto pegs on the base board, so the finger lands in the same spot every time.
 2. **Add one drop of mineral oil** to the nailfold to cut glare.
@@ -26,7 +52,7 @@
 | --- | --- |
 | <img src="docs/screenshots/in-action.jpg" alt="Clips of the Captrail rig and the Microscope page" width="440"> | <img src="docs/screenshots/microscope.jpg" alt="The Captrail Microscope page" width="440"> |
 
-## The AI, measured honestly
+## The loop-shape model on the Microscope page
 
 Our trained model outlines capillaries and labels their shape. Version 5 adds negative regularization, which penalizes it for marking vessels where there are none.
 
@@ -38,10 +64,6 @@ Our trained model outlines capillaries and labels their shape. Version 5 adds ne
 <p align="center"><img src="images/media/model-v4-v5.jpg" alt="Original image, previous weak-label model, V5 matched control and V5 negative-regularized model" width="640"></p>
 
 These are the team's own tests. No expert accuracy has been established yet, and every label is a suggestion for a person to review.
-
-## Sentinel AI (new)
-
-[Sentinel](https://captrail-app.vercel.app/sentinel.html) is an AI layer that runs entirely in the browser. It checks each scan for focus and glare, maps and measures every loop with a 95% error bar, and tracks loops that change between visits. It was trained on physics simulations of this microscope. On 120 held-out simulated scans it finds 91% of loops, and its widths have a median error of 10%. Accuracy on real fingers is not established yet. Details, metrics and how to retrain: [`si/README.md`](si/README.md).
 
 ## At a glance
 
@@ -62,7 +84,9 @@ These are the team's own tests. No expert accuracy has been established yet, and
 | `build.html` | Parts list and step-by-step assembly guide |
 | `scan.html` | Microscope app: live view, Best of 8, µm calibration, click-to-measure, AI analysis, voice commands |
 | `site.css` / `site.js` | Shared styles, header and footer (add header pages in the `PAGES` list in `site.js`) |
-| `sentinel.html`, `si/` | Sentinel AI: scan check, loop map, change tracker, model, training code |
+| `sentinel.html`, `si/` | **Sentinel**: scan check, loop map, change tracker, model, training code |
+| `sw.js` | Lets the Sentinel page work offline after one visit |
+| `research/` | Research workspace, calibration and comparison tools on the Microscope page |
 | `api/` | Vercel functions: `analyze.js` (Claude review), `voice.js` (voice commands), `ml-bridge.js` (private trained model) |
 | `captrail_print_files/` | Finger cradle and base board, `.stl` and `.gcode` |
 | `sims/` | Microscope physics simulations, calibration code and tests |
@@ -98,6 +122,14 @@ npx vercel dev      # serves the site and the api/ functions, reads .env.local
 ```
 
 For the static pages only, `npx serve .` works. The microscope page needs `localhost` or `https://` for camera access.
+
+## Test
+
+```bash
+npm run check                       # syntax
+npm test                            # 60 unit tests, including Sentinel on its demo scans
+cd sims && python -m pytest -q      # simulator tests, about 6 minutes
+```
 
 ## Deploy
 

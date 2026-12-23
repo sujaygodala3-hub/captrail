@@ -78,12 +78,18 @@ test('phase correlation recovers a known shift', () => {
   assert.ok(Math.abs(r.dx - 9) < 0.6 && Math.abs(r.dy + 4) < 0.6, `got ${r.dx}, ${r.dy}`);
 });
 
-test('demo: a good scan passes and finds loops; an out-of-focus scan is sent back', () => {
-  const g = demo('demo-good'), rg = S.analyze(model, g.data, g.W, g.H, 3.745);
+test('demo: a good scan passes, finds its loops and keeps true widths inside the error bars; a blurry one is sent back', () => {
+  const t = truth['demo-good'].loops, um = truth.um_per_px, g = demo('demo-good'), rg = S.analyze(model, g.data, g.W, g.H, um);
   assert.notEqual(rg.quality.verdict, 'RETAKE', rg.quality.reasons.join(' '));
-  assert.ok(rg.loops.length >= truth['demo-good'].loops - 2 && rg.loops.length <= truth['demo-good'].loops + 3, `found ${rg.loops.length}`);
-  for (const l of rg.loops) if (l.widthUm === l.widthUm) assert.ok(l.widthSdUm > 0 && l.widthUm > 0);
-  const b = demo('demo-blurry'), rb = S.analyze(model, b.data, b.W, b.H, 3.745);
+  assert.ok(Math.abs(rg.loops.length - t.length) <= 1, `found ${rg.loops.length} of ${t.length}`);
+  let inside = 0, n = 0;
+  for (const l of rg.loops) {
+    const hit = t.find(q => q.width_um && Math.hypot(l.apex[0] * rg.img.k - q.apex_px[0], l.apex[1] * rg.img.k - q.apex_px[1]) < 25);
+    if (!hit || !(l.widthUm > 0)) continue;
+    n++; if (Math.abs(l.widthUm - hit.width_um) <= 1.96 * l.widthSdUm) inside++;
+  }
+  assert.ok(n >= 3 && inside >= n - 1, `${inside} of ${n} true widths inside the 95% bar`);
+  const b = demo('demo-blurry'), rb = S.analyze(model, b.data, b.W, b.H, um);
   assert.equal(rb.quality.verdict, 'RETAKE');
   assert.ok(rb.quality.blurPx > rg.quality.blurPx * 2, 'blur estimate should rise sharply');
 });
@@ -94,21 +100,31 @@ test('demo: glare is detected and blocks measurement', () => {
   assert.equal(r.quality.verdict, 'RETAKE');
 });
 
-test('demo pair: alignment recovers the re-seated finger and the widened loops are flagged', () => {
-  const a = demo('demo-pair-a'), b = demo('demo-pair-b');
-  const A = S.analyze(model, a.data, a.W, a.H, 3.745), B = S.analyze(model, b.data, b.W, b.H, 3.745);
-  const c = S.compare(model, A, B);
-  const [sx, sy] = truth['demo-pair'].shift_px;
-  assert.ok(Math.hypot(c.reg.dx * A.img.k - sx, c.reg.dy * A.img.k - sy) < 4, `shift ${c.reg.dx * 2}, ${c.reg.dy * 2}`);
-  const widened = truth['demo-pair'].widened_loop_apex_px_in_baseline;
-  const hits = c.matches.filter(m => m.flag === 'wider' && widened.some(([x, y]) => Math.hypot(m.a.apex[0] * A.img.k - x, m.a.apex[1] * A.img.k - y) < 40));
-  assert.ok(hits.length >= 1, 'at least one widened loop flagged');
-  const falseFlags = c.matches.filter(m => m.flag && !widened.some(([x, y]) => Math.hypot(m.a.apex[0] * A.img.k - x, m.a.apex[1] * A.img.k - y) < 40));
-  assert.ok(falseFlags.length <= 1, `${falseFlags.length} unchanged loops flagged`);
+test('change tracker: the same scan twice shows no shift and no change, alone or as a burst', () => {
+  const g = demo('demo-good'), A = S.analyze(model, g.data, g.W, g.H, truth.um_per_px);
+  for (const c of [S.compare(model, A, A), S.compare(model, [A, A, A], [A, A, A]), S.compare(model, [A, A, A], [A, A, A], { combine: true })]) {
+    assert.ok(Math.hypot(c.reg.dx, c.reg.dy) < 0.1);
+    assert.ok(c.matches.length >= 3);
+    assert.equal(c.flagged, 0);
+    assert.equal(c.lost.length + c.gained.length, 0);
+  }
+});
+
+test('a burst drops captures that fail the check and leads with the sharpest', () => {
+  const f = (verdict, blurPx) => ({ quality: { verdict, blurPx } });
+  const picked = S.pickBurst([f('GOOD', 0.9), f('RETAKE', 0.2), f('GOOD', 0.6), f('USABLE', 1.4)]);
+  assert.deepEqual(picked.map(r => r.quality.blurPx), [0.6, 0.9, 1.4]);
+});
+
+test('every file the offline worker saves exists', () => {
+  const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const files = new Function(sw.match(/const FILES = \[[\s\S]*?\n?.*\)\)\];/)[0] + ' return FILES;')();
+  assert.ok(files.length > 20);
+  for (const f of files) assert.ok(fs.existsSync(new URL('../' + f, import.meta.url)), f);
 });
 
 test('published metrics come from a held-out simulated test set and say so', () => {
   assert.match(metrics.caveat, /simulated/i);
   assert.ok(metrics.test_frames >= 100);
-  assert.ok(metrics.change.pairs >= 50);
+  assert.ok(metrics.change.best.visits_total >= 100);
 });

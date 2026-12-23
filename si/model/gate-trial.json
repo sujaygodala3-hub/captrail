@@ -1,0 +1,303 @@
+{
+  "data": "simulated fingers, not used in training or in the main test set",
+  "fingers": 150,
+  "tries": 5,
+  "wrong_means": "off by more than 25%, or not matched to a loop of its own (not_a_loop: an extra piece of a loop, or a mark in the skin)",
+  "tuned_cutoff": 19.0,
+  "policies": {
+    "first": {
+      "widths": 721,
+      "correct": 385,
+      "off_by_more_than_25pct": 212,
+      "not_a_loop": 124,
+      "wrong_share": 0.46601941747572817,
+      "correct_per_finger": 2.566666666666667,
+      "refused": 0.0,
+      "wrong_share_ci95": [
+        0.3997045778893236,
+        0.5312598892405063
+      ],
+      "correct_per_finger_ci95": [
+        2.1798333333333333,
+        2.966666666666667
+      ],
+      "refused_ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "october": {
+      "widths": 824,
+      "correct": 450,
+      "off_by_more_than_25pct": 185,
+      "not_a_loop": 189,
+      "wrong_share": 0.4538834951456311,
+      "correct_per_finger": 3.0,
+      "refused": 0.0,
+      "wrong_share_ci95": [
+        0.3943105266739249,
+        0.5150432170169011
+      ],
+      "correct_per_finger_ci95": [
+        2.6,
+        3.4133333333333336
+      ],
+      "refused_ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "tuned": {
+      "widths": 696,
+      "correct": 397,
+      "off_by_more_than_25pct": 141,
+      "not_a_loop": 158,
+      "wrong_share": 0.4295977011494253,
+      "correct_per_finger": 2.6466666666666665,
+      "refused": 0.18666666666666668,
+      "wrong_share_ci95": [
+        0.36431186299847307,
+        0.4945824684310673
+      ],
+      "correct_per_finger_ci95": [
+        2.2331666666666665,
+        3.0668333333333324
+      ],
+      "refused_ci95": [
+        0.12666666666666668,
+        0.25333333333333335
+      ]
+    },
+    "refuse_only": {
+      "widths": 737,
+      "correct": 546,
+      "off_by_more_than_25pct": 100,
+      "not_a_loop": 91,
+      "wrong_share": 0.2591587516960651,
+      "correct_per_finger": 3.64,
+      "refused": 0.06666666666666667,
+      "wrong_share_ci95": [
+        0.20880199093050286,
+        0.3110243679651128
+      ],
+      "correct_per_finger_ci95": [
+        3.259833333333333,
+        4.02
+      ],
+      "refused_ci95": [
+        0.02666666666666667,
+        0.11333333333333333
+      ]
+    },
+    "rank_only": {
+      "widths": 783,
+      "correct": 655,
+      "off_by_more_than_25pct": 47,
+      "not_a_loop": 81,
+      "wrong_share": 0.16347381864623245,
+      "correct_per_finger": 4.366666666666666,
+      "refused": 0.0,
+      "wrong_share_ci95": [
+        0.13161461023329105,
+        0.19695441028406746
+      ],
+      "correct_per_finger_ci95": [
+        4.046666666666667,
+        4.693333333333333
+      ],
+      "refused_ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "sentinel": {
+      "widths": 734,
+      "correct": 620,
+      "off_by_more_than_25pct": 40,
+      "not_a_loop": 74,
+      "wrong_share": 0.1553133514986376,
+      "correct_per_finger": 4.133333333333334,
+      "refused": 0.06666666666666667,
+      "wrong_share_ci95": [
+        0.12418234500277844,
+        0.1885134537804816
+      ],
+      "correct_per_finger_ci95": [
+        3.78,
+        4.5
+      ],
+      "refused_ci95": [
+        0.02666666666666667,
+        0.11333333333333333
+      ]
+    }
+  },
+  "october_minus_sentinel": {
+    "wrong_share": 0.2985701436469935,
+    "ci95": [
+      0.23858663882891842,
+      0.3611967375783582
+    ]
+  },
+  "per_try": {
+    "passed": {
+      "tries": 401,
+      "widths": 2115,
+      "wrong_share": 0.31394799054373523
+    },
+    "refused": {
+      "tries": 349,
+      "widths": 1618,
+      "wrong_share": 0.7175525339925835
+    }
+  },
+  "constant_answer": {
+    "width_um": 8.8,
+    "loops": 660,
+    "constant_within_25pct": 0.8727272727272727,
+    "sentinel_within_25pct": 0.9393939393939394,
+    "constant_median_err": 0.15100642903508713,
+    "sentinel_median_err": 0.11716029082282714
+  },
+  "max_sharpness": 51,
+  "max_glare_frac": 0.12672526041666668,
+  "same_light": {
+    "note": "added after the main result: tries differ only in focus, small movement and noise",
+    "fingers": 60,
+    "policies": {
+      "first": {
+        "widths": 323,
+        "correct": 171,
+        "off_by_more_than_25pct": 105,
+        "not_a_loop": 47,
+        "wrong_share": 0.47058823529411764,
+        "correct_per_finger": 2.85,
+        "refused": 0.0,
+        "wrong_share_ci95": [
+          0.3823506925706062,
+          0.5677512856474988
+        ],
+        "correct_per_finger_ci95": [
+          2.2,
+          3.4833333333333334
+        ],
+        "refused_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "october": {
+        "widths": 329,
+        "correct": 224,
+        "off_by_more_than_25pct": 62,
+        "not_a_loop": 43,
+        "wrong_share": 0.3191489361702128,
+        "correct_per_finger": 3.7333333333333334,
+        "refused": 0.0,
+        "wrong_share_ci95": [
+          0.23721684943729673,
+          0.4088087862573923
+        ],
+        "correct_per_finger_ci95": [
+          3.1166666666666667,
+          4.333333333333333
+        ],
+        "refused_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "tuned": {
+        "widths": 128,
+        "correct": 76,
+        "off_by_more_than_25pct": 27,
+        "not_a_loop": 25,
+        "wrong_share": 0.40625,
+        "correct_per_finger": 1.2666666666666666,
+        "refused": 0.6,
+        "wrong_share_ci95": [
+          0.2621359223300971,
+          0.5685010054040468
+        ],
+        "correct_per_finger_ci95": [
+          0.7333333333333333,
+          1.85
+        ],
+        "refused_ci95": [
+          0.4829166666666667,
+          0.7166666666666667
+        ]
+      },
+      "refuse_only": {
+        "widths": 327,
+        "correct": 220,
+        "off_by_more_than_25pct": 69,
+        "not_a_loop": 38,
+        "wrong_share": 0.327217125382263,
+        "correct_per_finger": 3.6666666666666665,
+        "refused": 0.08333333333333333,
+        "wrong_share_ci95": [
+          0.25,
+          0.4089481090084139
+        ],
+        "correct_per_finger_ci95": [
+          3.0833333333333335,
+          4.266666666666667
+        ],
+        "refused_ci95": [
+          0.016666666666666666,
+          0.1504166666666644
+        ]
+      },
+      "rank_only": {
+        "widths": 359,
+        "correct": 270,
+        "off_by_more_than_25pct": 33,
+        "not_a_loop": 56,
+        "wrong_share": 0.2479108635097493,
+        "correct_per_finger": 4.5,
+        "refused": 0.0,
+        "wrong_share_ci95": [
+          0.18712973085532822,
+          0.3119821403838163
+        ],
+        "correct_per_finger_ci95": [
+          4.0,
+          4.966666666666667
+        ],
+        "refused_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "sentinel": {
+        "widths": 332,
+        "correct": 261,
+        "off_by_more_than_25pct": 29,
+        "not_a_loop": 42,
+        "wrong_share": 0.21385542168674698,
+        "correct_per_finger": 4.35,
+        "refused": 0.08333333333333333,
+        "wrong_share_ci95": [
+          0.1582235196798892,
+          0.273256250436483
+        ],
+        "correct_per_finger_ci95": [
+          3.8,
+          4.866666666666666
+        ],
+        "refused_ci95": [
+          0.016666666666666666,
+          0.1504166666666644
+        ]
+      }
+    },
+    "october_minus_sentinel": {
+      "wrong_share": 0.1052935144834658,
+      "ci95": [
+        0.04248460560508287,
+        0.16810173728990488
+      ]
+    }
+  }
+}

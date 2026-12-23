@@ -2,8 +2,8 @@
 
   python si/train/scale_sweep.py OUT_DIR [N]
 
-Training frames were drawn at 0.65 to 1.25 um per pixel. A real setup may read a coarser scale (the Captrail
-rig reads 3.745), which makes every loop smaller in pixels. In-focus frames, exact truth."""
+Version 1.0 was trained at 0.65 to 1.25 um per pixel and version 1.1 at 0.75 to 2.2. The Captrail rig reads 1.875.
+A coarser scale makes every loop smaller in pixels. In-focus frames, exact truth."""
 import json
 import subprocess
 import sys

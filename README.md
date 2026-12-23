@@ -17,13 +17,26 @@
 
 ## Sentinel: our Presidential SI Challenge entry
 
-<p align="center"><a href="https://captrail-app.vercel.app/sentinel.html"><img src="docs/screenshots/sentinel.jpg" alt="The Sentinel page mapping capillary loops with widths and error bars" width="900"></a></p>
+<p align="center"><a href="https://captrail-app.vercel.app/sentinel.html"><img src="docs/screenshots/sentinel.jpg" alt="The Sentinel page: three simulated tries at one finger. The old sharpness check keeps the glare scan. Sentinel refuses two and measures the third" width="900"></a></p>
 
-**[Sentinel](https://captrail-app.vercel.app/sentinel.html) is on-device AI that makes a $32 microscope's scans trustworthy.** It does three jobs in the browser, and no image leaves the device:
+**The problem: a bad capillary scan does not look like an error, it looks like an answer.** A blurry photo still gives a width, and the width does not tell you it is wrong. [Sentinel](https://captrail-app.vercel.app/sentinel.html) is on-device AI that picks the clearest scan, refuses a scan it cannot measure, says how to fix it while the finger is still in the cradle, and puts a 95% error bar on every width it does report.
 
-1. **Scan Check** rejects blurry and glare-covered scans and says how to fix them.
-2. **Loop Map** outlines every capillary loop and measures its width with a 95% error bar.
-3. **Change Tracker** lines up two visits and flags the loops that really changed.
+**What it adds.** Before Sentinel, Captrail scored sharpness and kept the highest score. Both checks saw the same 150 simulated fingers, five tries each. A width is wrong if it is more than 25% off, or not matched to a loop of its own (an extra piece of a loop, or a mark in the skin):
+
+<!-- trial-results -->
+| Which scan gets measured | Reported widths that are wrong | Correct widths per finger | Fingers refused |
+| --- | --- | --- | --- |
+| Measure the first try | 47% (40 to 53%) | 2.6 | 0% |
+| Keep the sharpest (Captrail in October) | 45% (39 to 52%) | 3.0 | 0% |
+| Keep the sharpest, with the best cut-off we could find | 43% (36 to 49%) | 2.6 | 19% |
+| **Sentinel** | 16% (12 to 19%) | 4.1 | 7% |
+
+With one steady light and no glare, the gap is smaller: 32% wrong against 21% with Sentinel, on 60 other fingers.
+
+In the main run, most of the gain comes from judging blur better, not from refusing: always taking Sentinel's clearest try, with no refusals, also gives 16%.
+<!-- /trial-results -->
+
+Every part of Sentinel, tested on its own:
 
 <!-- sentinel-results -->
 | Tested on 120 simulated scans and 100 pairs of visits it never saw | Result |
@@ -36,7 +49,9 @@
 | Unchanged loops left alone | 95% |
 <!-- /sentinel-results -->
 
-**These are simulated scans with exact answers, not real fingers.** Accuracy on real fingers is not established yet. Sentinel does not diagnose anything. Methods, limits and how to reproduce every number: [`si/README.md`](si/README.md).
+The last two rows are the Change Tracker, an early experiment that still misses many changes.
+
+**These are simulated scans with exact answers, not real fingers.** The simulator is also the one Sentinel learned from, which favors it. Accuracy on real fingers is not established yet. Sentinel does not diagnose anything. Methods, limits and how to reproduce every number: [`si/README.md`](si/README.md).
 
 **What is new and what came before.** Captrail, the microscope rig, its web app and the core physics simulator were built in October 2026 for the Congressional App Challenge. Sentinel (`sentinel.html`, `sw.js` and everything in `si/`) was built in December 2026 for the Presidential SI Challenge. The git history shows the dates.
 
@@ -44,7 +59,7 @@
 
 1. **Rest a finger** in the 3D-printed cradle. It clicks onto pegs on the base board, so the finger lands in the same spot every time.
 2. **Add one drop of mineral oil** to the nailfold to cut glare.
-3. **Open the [Microscope page](https://captrail-app.vercel.app/scan.html).** The USB microscope shows up as a camera in the browser. Best of 8 keeps the sharpest frame.
+3. **Open the [Microscope page](https://captrail-app.vercel.app/scan.html).** The USB microscope shows up as a camera in the browser. Best of 8 takes eight frames, lines them up to the sharpest and merges them.
 4. **Calibrate once** with the card at nail zoom. Every measurement is then in micrometers.
 5. **Measure and flag.** Click across a loop for its width, run the trained loop-shape model, or ask for an AI review. A clinician makes every call.
 
@@ -84,7 +99,7 @@ These are the team's own tests. No expert accuracy has been established yet, and
 | `build.html` | Parts list and step-by-step assembly guide |
 | `scan.html` | Microscope app: live view, Best of 8, µm calibration, click-to-measure, AI analysis, voice commands |
 | `site.css` / `site.js` | Shared styles, header and footer (add header pages in the `PAGES` list in `site.js`) |
-| `sentinel.html`, `si/` | **Sentinel**: scan check, loop map, change tracker, model, training code |
+| `sentinel.html`, `si/` | **Sentinel**: scan check, widths with error bars, experimental change tracker, model, training code |
 | `sw.js` | Lets the Sentinel page work offline after one visit |
 | `research/` | Research workspace, calibration and comparison tools on the Microscope page |
 | `api/` | Vercel functions: `analyze.js` (Claude review), `voice.js` (voice commands), `ml-bridge.js` (private trained model) |
@@ -127,7 +142,7 @@ For the static pages only, `npx serve .` works. The microscope page needs `local
 
 ```bash
 npm run check                       # syntax
-npm test                            # 60 unit tests, including Sentinel on its demo scans
+npm test                            # 62 unit tests, including Sentinel on its demo scans
 cd sims && python -m pytest -q      # simulator tests, about 6 minutes
 ```
 

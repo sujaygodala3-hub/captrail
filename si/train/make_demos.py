@@ -3,6 +3,7 @@
   python si/train/make_demos.py si/demo
 
 demo-good.png          in focus, no glare
+demo-soft.png          the same finger, a little out of focus: the loops are easy to see, but most widths come out wrong
 demo-blurry.png        the same finger, badly out of focus
 demo-glare.png         the same finger with LED glare across the frame
 demo-truth.png         the capillaries that were drawn (white on black), for the page's answer key
@@ -52,12 +53,15 @@ def main(out):
     objs = SD.place(rng, lk)
     good = SD.render(np.random.default_rng(1), lk, objs, sigma_um=2.4, anatomy_seed=3)
     blurry = SD.render(np.random.default_rng(2), lk, objs, sigma_um=15.0, anatomy_seed=3)
+    soft = SD.render(np.random.default_rng(2), lk, objs, sigma_um=8.0, anatomy_seed=3)
     glare = SD.render(np.random.default_rng(9), replace(lk, glare=(6, 6)), objs, sigma_um=2.4, anatomy_seed=3)
     png(good["img"], out / "demo-good.png")
+    png(soft["img"], out / "demo-soft.png")
     png(blurry["img"], out / "demo-blurry.png")
     png(glare["img"], out / "demo-glare.png")
     png(((good["vessel"] >= 0.5) * 255).astype(np.uint8), out / "demo-truth.png")
     truth["demo-good"] = dict(blur_px=good["sigma_px"], loops=loops(good))
+    truth["demo-soft"] = dict(blur_px=soft["sigma_px"])
     truth["demo-blurry"] = dict(blur_px=blurry["sigma_px"])
     truth["demo-glare"] = dict(blur_px=glare["sigma_px"], glare_frac=float((glare["glare"] > 0.5).mean()))
 

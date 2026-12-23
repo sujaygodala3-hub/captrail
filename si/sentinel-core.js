@@ -193,7 +193,7 @@ export function quality(model, fx, maps, loopsFound) {
   const q = model.quality;
   const reasons = [];
   if (glareFrac > q.max_glare_frac) reasons.push(`LED glare covers ${(glareFrac * 100).toFixed(0)}% of the frame. Add a fresh drop of oil or tilt the light.`);
-  if (blurPx > q.max_blur_px) reasons.push('Out of focus. Turn the focus ring slowly and use Best of 8.');
+  if (blurPx > q.max_blur_px) reasons.push('Out of focus. Turn the focus ring slowly until the loops look crisp, then scan again.');
   if (loopsFound === 0) reasons.push('No capillary loops found. Check the oil, the finger position and the focus.');
   const verdict = reasons.length ? 'RETAKE' : blurPx > q.warn_blur_px ? 'USABLE' : 'GOOD';
   return { verdict, reasons, blurPx, glareFrac, vesselFrac: g[4], confidence: g[6], global: g };
@@ -548,4 +548,18 @@ export function compare(model, visitA, visitB, opts = {}) {
   const lost = A.loops.filter(a => !usedA.has(a) && inside(a.apex[0] + reg.dx, a.apex[1] + reg.dy));
   const gained = B.loops.filter(b => !usedB.has(b) && inside(b.apex[0] - reg.dx, b.apex[1] - reg.dy));
   return { reg, matches, lost, gained, shared, frames: [As.length, Bs.length], flagged: matches.filter(m => m.flag).length };
+}
+
+/* ---------- the check Captrail had before Sentinel ----------
+   Same formula as sharpness() in capture-core.js (October 2026): variance of the Laplacian on a 320 px grey copy.
+   Kept here only so the page and si/train/gate_trial.py can show what Sentinel changes. Sentinel never uses it. */
+export function octoberSharpness(rgba, W, H) {
+  const { w, h, R, G, B } = prepare(rgba, W, H), g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = 255 * (0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i]);
+  let sum = 0, sum2 = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, l = g[i - 1] + g[i + 1] + g[i - w] + g[i + w] - 4 * g[i];
+    sum += l; sum2 += l * l; n++;
+  }
+  return Math.round(sum2 / n - (sum / n) ** 2);
 }

@@ -128,3 +128,25 @@ test('published metrics come from a held-out simulated test set and say so', () 
   assert.ok(metrics.test_frames >= 100);
   assert.ok(metrics.change.best.visits_total >= 100);
 });
+
+test('the demo story holds: the old sharpness score keeps the glare scan, Sentinel refuses it and measures the good one', () => {
+  const um = truth.um_per_px, [soft, glare, good] = ['demo-soft', 'demo-glare', 'demo-good'].map(n => { const d = demo(n); return { old: S.octoberSharpness(d.data, d.W, d.H), v: S.analyze(model, d.data, d.W, d.H, um).quality }; });
+  assert.ok(glare.old > soft.old && soft.old > good.old, `${glare.old} ${soft.old} ${good.old}`);
+  for (const bad of [soft, glare]) { assert.equal(bad.v.verdict, 'RETAKE'); assert.ok(bad.v.reasons.length, 'a refusal must say why'); }
+  assert.notEqual(good.v.verdict, 'RETAKE');
+});
+
+test('the head-to-head results say they are simulated and add up', () => {
+  const d = JSON.parse(fs.readFileSync(new URL('../si/model/gate-trial.json', import.meta.url)));
+  assert.match(d.data, /simulated/);
+  for (const P of [d.policies, d.same_light.policies]) for (const p of Object.values(P)) {
+    assert.equal(p.correct + p.off_by_more_than_25pct + p.not_a_loop, p.widths);
+    assert.ok(Math.abs((p.off_by_more_than_25pct + p.not_a_loop) / p.widths - p.wrong_share) < 1e-9);
+    assert.ok(p.wrong_share_ci95[0] <= p.wrong_share && p.wrong_share <= p.wrong_share_ci95[1]);
+  }
+  // the split of Sentinel into ranking and refusing, and the constant-answer baseline, have to be published with it
+  assert.equal(d.policies.rank_only.refused, 0);
+  assert.equal(d.policies.refuse_only.refused, d.policies.sentinel.refused);
+  assert.equal(d.per_try.passed.tries + d.per_try.refused.tries, d.fingers * d.tries);
+  assert.ok(d.constant_answer.constant_within_25pct > 0 && d.max_sharpness > 0);
+});

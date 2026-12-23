@@ -5,7 +5,11 @@ tools that tie them to the real microscope (Jiusion 40-1000x USB digital microsc
 Anything computed from a scope value that was not measured is stamped ASSUMED on its figures.
 
 
-> **Scale update (Oct 25, 2026):** the team recalibrated the microscope at nail zoom and now uses
+> **Correction (Dec 2026):** the scale is 1.875 µm per pixel, as measured on Oct 23. The Oct 25 value below was
+> twice too large: its clicks spanned 10 small ticks (1 mm, the card reads "1 DIV = 0.1mm") but 2000 µm was typed.
+> The `captrail-v3` dataset already uses the right scale.
+>
+> **Superseded (Oct 25, 2026):** the team recalibrated the microscope at nail zoom and now uses
 > **3.745 µm per pixel** (the website and app say the same). The `captrail-v3` dataset and the
 > `2026-10-23_nailzoom-calibration` session below were computed from the Oct 23 card photos, which
 > measured 1.8749 µm/px. Those um values are on that older scale. To bring the dataset onto 3.745,

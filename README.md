@@ -70,7 +70,7 @@ These are the team's own tests. No expert accuracy has been established yet, and
 | | |
 | --- | --- |
 | Build cost | **$32** (USB microscope, two 3D-printed parts, mineral oil, swabs) |
-| Scale at nail zoom | **3.745 µm per pixel** (640 × 480 frame ≈ 2.4 × 1.8 mm) |
+| Scale at nail zoom | **1.875 µm per pixel** (640 × 480 frame ≈ 1.2 × 0.9 mm) |
 | Calibration | Coordinate cross on the calibration card: 0.1 mm per small tick, 1 mm per long line |
 | Software | Runs in the browser. Nothing to install |
 | AI | Trained loop-shape model (private backend) plus an optional Claude review (`claude-sonnet-5-5`) |
@@ -103,7 +103,7 @@ Image the calibration card at the **same zoom and height you use on the nail**, 
 µm per pixel = known distance in µm / distance in pixels
 ```
 
-Our setup reads **3.745 µm per pixel** at nail zoom. Recalibrate whenever zoom, height or focus changes.
+Our setup reads **1.875 µm per pixel** at nail zoom. Recalibrate whenever zoom, height or focus changes.
 
 ## Environment variables
 

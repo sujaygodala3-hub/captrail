@@ -24,7 +24,7 @@ const BURST = 5;
 const keysOf = slot => (slot === 'scan' ? ['scan'] : (state.frames[slot] || []).map((_, i) => slot + i));
 const leadOf = slot => state.lead?.[slot] ?? 0;
 const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '–');
-const umPerPx = () => { const v = parseFloat($('#umPerPx').value); return v > 0 ? v : 3.745; };
+const umPerPx = () => { const v = parseFloat($('#umPerPx').value); return v > 0 ? v : 1.875; };
 try { const s = localStorage.getItem('captrail.sentinel.umPerPx'); if (s) $('#umPerPx').value = s; } catch {}
 
 /* ---------- inputs ---------- */
@@ -52,7 +52,7 @@ const CAL_HELP = $('#calHelp').textContent;
 const demoUrl = f => new URL('demo/' + f, BASE).href;
 const demoTruth = async () => (state.truth ??= await fetch(demoUrl('truth.json')).then(r => r.json()));
 function useScale(demo) {
-  let mine = 3.745;
+  let mine = 1.875;
   try { const s = parseFloat(localStorage.getItem('captrail.sentinel.umPerPx')); if (s > 0) mine = s; } catch {}
   const um = demo ? state.truth.um_per_px : mine;
   $('#umPerPx').value = um;

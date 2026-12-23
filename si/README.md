@@ -112,7 +112,13 @@ How it holds up as loops get smaller (`train/scale_sweep.py`, 20 in-focus simula
 
 The loops our rig records are about as large in pixels as the 1.75 row. If yours look much smaller, zoom in.
 
-**What these numbers do not show:** accuracy on real fingers. Every number above is from simulated scans. A quick look at version 1.0 on the team's real frames showed it found the main loops, but also marked some skin texture as capillary and missed soft real glare. Version 1.1 has not been checked on real frames yet. The next step is a study on expert-labeled real images. Sentinel does not diagnose any disease.
+**What these numbers do not show:** accuracy on real fingers. Every number above is from simulated scans. A quick look at version 1.0 on the team's real frames showed it found the main loops, but also marked some skin texture as capillary and missed soft real glare. Nobody has checked the accuracy of version 1.1 on real frames yet. The next step is a study on expert-labeled real images. Sentinel does not diagnose any disease.
+
+## Try it on your own real scans
+
+`si/real-scan-check.html` is one file that works by double-clicking, with no internet. Choose a folder of scans whose consent forms allow software testing. It counts how many Sentinel accepts and refuses, using the same code and limits as the page. It skips copies the Captrail app has processed (names ending in `_enhanced`, `_annotated`, `_warm`, `_sharp`, `_capillary` or `_gray`) and exact duplicates. You mark pictures that are not a finger before the run, and the summary counts everything left out. A second run on the same open page is labeled as one. The page cannot tell if you reload it or remove files first, so quote your first full run.
+
+It shows no widths, because nobody has measured the true widths. The result is how often Sentinel accepts real scans, not whether it is right. The summary has counts only. The separate file list has your file names in it, so keep it private and out of git.
 
 ## Files
 
@@ -126,6 +132,7 @@ The loops our rig records are about as large in pixels as the 1.75 row. If yours
 | `model/gate-trial.json` | Head-to-head results against the October check |
 | `../sw.js` | Saves the page and model so it works offline after one visit |
 | `demo/` | Simulated demo scans, the drawn capillaries (`demo-truth.png`) and `truth.json`, the answers they were made with |
+| `real-scan-check.html` | Offline check of a folder of real scans, built by `node si/pilot/build.mjs` from `pilot/` |
 | `train/` | Simulator wrapper, data generator, Python mirror of the features, training and evaluation |
 
 ## Reproduce
